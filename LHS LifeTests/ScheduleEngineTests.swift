@@ -94,6 +94,24 @@ final class ScheduleEngineTests: XCTestCase {
         XCTAssertEqual(result.nextSlot?.period.name, "Period 2")
     }
 
+    // MARK: 1.8b "Next" in the header — breaks and lunch show, passing doesn't
+
+    /// The 5-minute gaps aren't slots (only the Live Activity fills them in
+    /// as "Passing"), so the next slot after a class is the next class. A
+    /// posted Break or Lunch is a slot, so it does show as next.
+    func test_nextSlot_isBreakOrLunchWhenPosted_neverPassing() {
+        let settings = makeDefaultSettings()
+        let inP2 = ScheduleEngine.state(for: makeDate(year: 2026, month: 5, day: 5, hour: 9, minute: 20),
+                                        schedule: referenceSchedule, settings: settings)
+        XCTAssertEqual(inP2.nextSlot?.period.name, "Break")
+        let inP4 = ScheduleEngine.state(for: makeDate(year: 2026, month: 5, day: 5, hour: 11, minute: 20),
+                                        schedule: referenceSchedule, settings: settings)
+        XCTAssertEqual(inP4.nextSlot?.period.name, "Lunch")
+        let inP5 = ScheduleEngine.state(for: makeDate(year: 2026, month: 5, day: 5, hour: 12, minute: 40),
+                                        schedule: referenceSchedule, settings: settings)
+        XCTAssertEqual(inP5.nextSlot?.period.name, "Period 6", "a 5-minute gap is not a slot")
+    }
+
     // MARK: 1.9 During Break
 
     func test_duringBreak_isInSession() {
