@@ -372,6 +372,15 @@ final class CalendarStore {
     /// kind of schedule it is. Nil on days without school for them —
     /// weekends, holidays, breaks and their own Pathways days. The Shortcuts
     /// actions read this, so an automation and the app always agree.
+    /// The next day `period` meets, after `date` — see ScheduleEngine.nextMeeting.
+    func nextMeeting(of period: Int, after date: Date = Date()) -> Date? {
+        ScheduleEngine.nextMeeting(
+            of: period, after: date,
+            isSchoolDay: { schoolDay(on: $0) != nil },
+            schedule: { bellSchedules[$0] }
+        )
+    }
+
     func schoolDay(on date: Date) -> (start: Date, end: Date, scheduleName: String)? {
         let dayKey = DateFormatter.isoDay.string(from: date)
         if events.contains(where: { $0.dayKey == dayKey && $0.isHoliday }) { return nil }

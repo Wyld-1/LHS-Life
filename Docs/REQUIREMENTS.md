@@ -40,8 +40,9 @@ A change that breaks one of these is revised before it ships.
 ### Glanceable
 - "What period is it, and how long is left?" is answered without opening the
   app (Live Activity) and without tapping inside it (header pill).
-- The secondary line always says what's next: the next class, or the next
-  event worth knowing about.
+- The header's top line is the countdown and its second line the class it
+  belongs to, so a long class name never gets cut off. Outside class hours
+  the second line says what's next: the next event worth knowing about.
 
 ### Right, or quiet
 - A wrong schedule is worse than none. Posted times beat inferred ones; a
@@ -104,11 +105,13 @@ A change that breaks one of these is revised before it ships.
 ## 3. Features
 
 ### 3.1 Header pill
-- Primary line: "22 min left in Chemistry", "Physics in 3 min", "School at
+- Primary line: "22 min left", "Starts in 3 min" (passing), "School at
   8:00 AM", "Happy Friday!", "No school today", "Internship Day", and the AP
   exam name on a student's exam day.
-- Secondary line: next class and time during school; otherwise the next
-  relevant event (home games, Mass, assemblies; away games excluded).
+- Secondary line: the class — the current one during class, the next one
+  while passing; otherwise the next relevant event (home games, Mass,
+  assemblies; away games excluded). Siri still says it as one sentence,
+  "22 min left in Chemistry".
 - Progress fill in the current period's color.
 - Updates on each minute and on returning to the app.
 - Holding it for five seconds on a no-school day shows an easter egg.
@@ -134,8 +137,11 @@ A change that breaks one of these is revised before it ships.
 ### 3.4 Homework
 - Floating button (iOS 17–25) or tab-bar button (iOS 26+) opens a popup over
   the current screen.
-- Class defaults to the current or next class; due date menu offers Tomorrow,
-  Next Monday, or a picked date.
+- Class defaults to the current or next class; due date menu offers Next
+  class, Tomorrow, Next Monday, or a picked date. Next class is the next
+  school day that class appears on the posted bell schedule: block days
+  (Wednesday odd, Thursday even), weekends, holidays and the student's
+  Pathways days are skipped.
 - Saves to Apple Reminders, in a list per class.
 
 ### 3.5 Live Activities

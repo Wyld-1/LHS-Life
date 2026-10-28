@@ -207,8 +207,8 @@ App-wide layers on top of either layout: the launch screen, the holiday icon
 card (`AppIconIntroOverlay`), the homework
 popup, the easter egg, and the confirmation overlay.
 
-**Header pill** (`ScheduleHeaderPill`): "22 min left in Chemistry" plus a
-secondary line. Updates **once a minute, on the minute** — bells land on whole
+**Header pill** (`ScheduleHeaderPill`): the countdown on top ("22 min left")
+and the class underneath ("Chemistry"). Updates **once a minute, on the minute** — bells land on whole
 minutes, so it flips the moment the bell rings — and immediately on foreground.
 Debug builds under `-demoClock` tick every second for screen recordings.
 

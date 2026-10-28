@@ -38,6 +38,7 @@ configuration).
 | `PeriodConfigTests` | 9 | Display names, defaults for periods 0–8 |
 | `ColorPaletteTests` | 6 | Ten colors, valid hex, index clamping |
 | `DateHelperTests` | 7 | Homework due dates: tomorrow, next Monday from every weekday |
+| `ScheduleEngineTests` (next meeting) | 3 | "Next class": block days skipped by odd/even, Friday past the weekend and a Monday holiday, finals count, nil over a break |
 | `SchoolEventTests` | 4 | Day keys, bell-schedule detection |
 | `BellReporterTests` | 4 | The bell minutes sent to the Worker: starts and ends, deduplicated and sorted; the last end included; an empty day; minutes in Pacific time, not the phone's zone |
 | `StaticAnalysisTests` | 7 | Architecture rules, enforced by scanning source (below) |

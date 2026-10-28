@@ -212,4 +212,66 @@ final class ScheduleEngineTests: XCTestCase {
         XCTAssertNil(lunchResult.currentSlot?.config)
         XCTAssertEqual(lunchResult.currentSlot?.period.name, "Lunch")
     }
+
+    // MARK: Next class meeting — homework "Next class"
+
+    /// A real week: Mon–Tue Regular, Wed Odd Block (1,3,5,7), Thu Even Block
+    /// (2,4,6), Fri Regular, then a Monday holiday and a Regular Tuesday.
+    private func blockWeek() -> (schedules: [String: BellSchedule], holidays: Set<String>) {
+        func day(_ d: Int, month: Int = 10) -> Date { makeDate(year: 2026, month: month, day: d, hour: 0, minute: 0) }
+        func periods(_ nums: [Int]) -> [Period] {
+            nums.enumerated().map { i, n in
+                makePeriod(id: "p\(n)", name: "Period \(n)", startH: 8 + i, startM: 0, endH: 8 + i, endM: 50)
+            }
+        }
+        let regular = [1, 2, 3, 4, 5, 6, 7]
+        var schedules: [String: BellSchedule] = [:]
+        for (date, nums, type) in [
+            (day(26), regular, ScheduleType.regular), (day(27), regular, .regular),
+            (day(28), [1, 3, 5, 7], .oddBlock), (day(29), [2, 4, 6], .evenBlock),
+            (day(30), regular, .regular),
+            (day(2, month: 11), regular, .regular),          // posted, but a holiday
+            (day(3, month: 11), regular, .regular),
+        ] as [(Date, [Int], ScheduleType)] {
+            schedules[DateFormatter.isoDay.string(from: date)] = makeSchedule(on: date, periods: periods(nums), type: type)
+        }
+        return (schedules, [DateFormatter.isoDay.string(from: day(2, month: 11))])
+    }
+
+    private func next(_ period: Int, after: Date) -> String? {
+        let week = blockWeek()
+        return ScheduleEngine.nextMeeting(
+            of: period, after: after,
+            isSchoolDay: { !week.holidays.contains(DateFormatter.isoDay.string(from: $0)) },
+            schedule: { week.schedules[$0] }
+        ).map { DateFormatter.isoDay.string(from: $0) }
+    }
+
+    func test_nextMeeting_skipsTheBlockDayTheClassDoesntMeet() {
+        let tuesday = makeDate(year: 2026, month: 10, day: 27, hour: 10, minute: 0)
+        XCTAssertEqual(next(2, after: tuesday), "2026-10-29", "even class: Wednesday skipped")
+        XCTAssertEqual(next(3, after: tuesday), "2026-10-28", "odd class: meets Wednesday")
+        let wednesday = makeDate(year: 2026, month: 10, day: 28, hour: 14, minute: 0)
+        XCTAssertEqual(next(3, after: wednesday), "2026-10-30", "odd class: Thursday skipped")
+        XCTAssertEqual(next(2, after: wednesday), "2026-10-29")
+    }
+
+    func test_nextMeeting_fridayRollsPastTheWeekendAndAMondayHoliday() {
+        let friday = makeDate(year: 2026, month: 10, day: 30, hour: 9, minute: 0)
+        XCTAssertEqual(next(4, after: friday), "2026-11-03", "Mon Nov 2 is a holiday")
+        let thursday = makeDate(year: 2026, month: 10, day: 29, hour: 9, minute: 0)
+        XCTAssertEqual(next(6, after: thursday), "2026-10-30", "never today, even mid-class")
+    }
+
+    func test_nextMeeting_finalsAndNothingToFind() {
+        let date = makeDate(year: 2026, month: 12, day: 15, hour: 0, minute: 0)
+        let finals = makeSchedule(on: date, periods: [makePeriod(name: "Period 5 Final", startH: 8, startM: 0, endH: 10, endM: 0)], type: .finals)
+        let key = DateFormatter.isoDay.string(from: date)
+        let found = ScheduleEngine.nextMeeting(of: 5, after: date.addingTimeInterval(-86400),
+                                               isSchoolDay: { _ in true }, schedule: { $0 == key ? finals : nil })
+        XCTAssertEqual(found.map { DateFormatter.isoDay.string(from: $0) }, key, "a final counts as the class meeting")
+        XCTAssertNil(ScheduleEngine.nextMeeting(of: 1, after: date, isSchoolDay: { _ in true }, schedule: { _ in nil }),
+                     "Winter break: no schedule posted in three weeks")
+    }
 }
+

@@ -4,8 +4,8 @@
 //
 //  "When's the next bell" / "how much time is left in class" — answers the
 //  TIME question, not which class (that's NextClassIntent). Dialog text is
-//  ScheduleEngine.headerPrimaryText verbatim — the same string your header
-//  already speaks — so Siri's answer can never drift from the in-app one.
+//  ScheduleEngine.headerPrimaryText verbatim — the header's two lines as one
+//  sentence ("42 min left in Chemistry"), which reads better spoken.
 //
 //  Reads CalendarStore.shared directly — see NextClassIntent.swift header
 //  comment for why this replaced @Dependency.

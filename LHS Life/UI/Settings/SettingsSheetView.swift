@@ -44,8 +44,8 @@ struct SettingsSheetView: View {
     @State private var debugTimeEnabled = false
     @State private var debugTimeValue = Date()
     @State private var debugForceTextEnabled = false
-    @State private var debugPrimaryText = "22 min left in Period 3"
-    @State private var debugSecondaryText = "Next: Lunch at 11:45"
+    @State private var debugPrimaryText = "22 min left"
+    @State private var debugSecondaryText = "Period 3"
     @State private var debugProgress: Double = 0.6
 
     var body: some View {

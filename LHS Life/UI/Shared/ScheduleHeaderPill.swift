@@ -2,7 +2,7 @@
 //  ScheduleHeaderPill.swift
 //  LHS Life
 //
-//  The schedule status pill — "3 min left in Period 2", "No school today",
+//  The schedule status pill — "3 min left" over "Period 2", "No school today",
 //  etc. Shared by iPhone (nav bar principal item) and iPad (sidebar Today
 //  module). Platform-agnostic: no device-specific layout here.
 //
@@ -274,12 +274,15 @@ struct ScheduleHeaderPill: View {
             return "Enjoy summer \u{1F3DC}\u{FE0F}"
         }
         switch state.dayState {
+        // The countdown on top, the class underneath. A class name in the
+        // headline ("40 min left in Graphic Design") got cut off; on its own
+        // line it has the whole width.
         case .inSession:
             guard let slot = state.currentSlot else { return "" }
-            return "\(Int(ceil(slot.timeRemaining / 60))) min left in \(slot.displayName)"
+            return "\(Int(ceil(slot.timeRemaining / 60))) min left"
         case .betweenPeriods:
             guard let next = state.nextSlot else { return "" }
-            return "\(next.displayName) in \(Int(ceil(next.startDate.timeIntervalSince(now) / 60))) min"
+            return "Starts in \(Int(ceil(next.startDate.timeIntervalSince(now) / 60))) min"
         case .beforeSchool:
             guard let next = state.nextSlot else { return "No school today" }
             let mins = Int(ceil(next.startDate.timeIntervalSince(now) / 60))
@@ -323,11 +326,9 @@ struct ScheduleHeaderPill: View {
         let weekday = cal.component(.weekday, from: now)
         switch state.dayState {
         case .inSession:
-            guard let next = state.nextSlot else { return nil }
-            return "Next: \(next.displayName) at \(ScheduleEngine.timeString(next.startDate))"
+            return state.currentSlot?.displayName
         case .betweenPeriods:
-            guard let next = state.nextSlot else { return nil }
-            return "Until \(ScheduleEngine.timeString(next.endDate))"
+            return state.nextSlot?.displayName
         case .beforeSchool:
             if let label = scheduleLabel(suppressRegular: false) { return label }
             return nil

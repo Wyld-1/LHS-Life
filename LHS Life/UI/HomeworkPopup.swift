@@ -250,8 +250,22 @@ struct HomeworkPopup: View {
 
     // MARK: - Date Menu
 
+    /// When the chosen class next meets, if it does in the next three weeks.
+    private var nextClassDate: Date? {
+        selectedPeriodID.flatMap { store.nextMeeting(of: $0) }
+    }
+
     private var dateMenu: some View {
         Menu {
+            if let next = nextClassDate {
+                Button {
+                    dueDate = next
+                    showInlinePicker = false
+                    HapticEngine.shared.tick()
+                } label: {
+                    Label("Next class", systemImage: "\(Calendar.current.component(.day, from: next)).calendar")
+                }
+            }
             Button {
                 dueDate = nextDay()
                 showInlinePicker = false

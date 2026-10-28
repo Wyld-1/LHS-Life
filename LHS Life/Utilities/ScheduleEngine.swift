@@ -232,6 +232,38 @@ enum ScheduleEngine {
     /// Deliberately strict: exactly two space-separated components, the first
     /// case-insensitively "period", the second a plain Int. "Period 3A" and
     /// "Zero Period" both return nil rather than guessing.
+    /// The next school day after `date` on which `period` meets — midnight of
+    /// that day. "Next class" in the homework popup.
+    ///
+    /// Goes by each day's posted bell schedule rather than a weekly rule, so
+    /// it follows whatever the school does: an Odd Block day lists periods
+    /// 1, 3, 5, 7 and an Even Block day 2, 4, 6, a Friday rolls over the
+    /// weekend, and a Monday holiday rolls on to Tuesday. `isSchoolDay` rules
+    /// out holidays and the student's own Pathways days. Three weeks ahead at
+    /// most; nil if the class doesn't meet in that time (a break, Jan Term).
+    static func nextMeeting(
+        of period: Int,
+        after date: Date,
+        isSchoolDay: (Date) -> Bool,
+        schedule: (String) -> BellSchedule?,
+        calendar: Calendar = .current
+    ) -> Date? {
+        let today = calendar.startOfDay(for: date)
+        for offset in 1...21 {
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today),
+                  isSchoolDay(day),
+                  let bells = schedule(DateFormatter.isoDay.string(from: day))
+            else { continue }
+            // "Period 5 Final" on a finals day is still Period 5 meeting.
+            let meets = bells.periods.contains { p in
+                let name = p.name.hasSuffix(" Final") ? String(p.name.dropLast(" Final".count)) : p.name
+                return periodNumber(from: name) == period
+            }
+            if meets { return day }
+        }
+        return nil
+    }
+
     static func periodNumber(from name: String) -> Int? {
         let parts = name.split(separator: " ")
         guard parts.count == 2, parts[0].lowercased() == "period" else { return nil }
