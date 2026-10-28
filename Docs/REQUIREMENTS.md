@@ -40,9 +40,9 @@ A change that breaks one of these is revised before it ships.
 ### Glanceable
 - "What period is it, and how long is left?" is answered without opening the
   app (Live Activity) and without tapping inside it (header pill).
-- The header's top line is the countdown and its second line the class it
-  belongs to, so a long class name never gets cut off. Outside class hours
-  the second line says what's next: the next event worth knowing about.
+- The header's top line says when: time left and the next bell. Its second
+  line says what's next: the next class during school, otherwise the next
+  event worth knowing about. The current class goes without saying.
 
 ### Right, or quiet
 - A wrong schedule is worse than none. Posted times beat inferred ones; a
@@ -105,13 +105,15 @@ A change that breaks one of these is revised before it ships.
 ## 3. Features
 
 ### 3.1 Header pill
-- Primary line: "22 min left", "Starts in 3 min" (passing), "School at
-  8:00 AM", "Happy Friday!", "No school today", "Internship Day", and the AP
-  exam name on a student's exam day.
-- Secondary line: the class — the current one during class, the next one
-  while passing; otherwise the next relevant event (home games, Mass,
-  assemblies; away games excluded). Siri still says it as one sentence,
-  "22 min left in Chemistry".
+- Primary line: "22 min left · 10:50 AM" (time left and the next bell),
+  "Starts in 3 min · 10:55 AM" (passing), "School at 8:00 AM", "Happy
+  Friday!", "No school today", "Internship Day", and the AP exam name on a
+  student's exam day.
+- Secondary line: "Next: Chemistry" during school, with no time (it wouldn't
+  fit, and the bell is already on top); "Last class" in the day's last
+  period; otherwise the next relevant event (home games, Mass, assemblies;
+  away games excluded). Siri says it as one sentence, "22 min left in
+  Chemistry".
 - Progress fill in the current period's color.
 - Updates on each minute and on returning to the app.
 - Holding it for five seconds on a no-school day shows an easter egg.

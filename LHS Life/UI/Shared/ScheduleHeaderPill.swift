@@ -2,8 +2,8 @@
 //  ScheduleHeaderPill.swift
 //  LHS Life
 //
-//  The schedule status pill — "3 min left" over "Period 2", "No school today",
-//  etc. Shared by iPhone (nav bar principal item) and iPad (sidebar Today
+//  The schedule status pill — "3 min left · 9:45 AM" over "Next: Period 3",
+//  "No school today", etc. Shared by iPhone (nav bar principal item) and iPad (sidebar Today
 //  module). Platform-agnostic: no device-specific layout here.
 //
 //  EASTER EGG — hold the pill for 5 seconds while it shows "No school today"
@@ -274,15 +274,15 @@ struct ScheduleHeaderPill: View {
             return "Enjoy summer \u{1F3DC}\u{FE0F}"
         }
         switch state.dayState {
-        // The countdown on top, the class underneath. A class name in the
-        // headline ("40 min left in Graphic Design") got cut off; on its own
-        // line it has the whole width.
+        // When, on top: time left and the next bell. What's next, underneath.
+        // The class you're sitting in goes without saying, and a class name
+        // in the headline ("40 min left in Graphic Design") got cut off.
         case .inSession:
             guard let slot = state.currentSlot else { return "" }
-            return "\(Int(ceil(slot.timeRemaining / 60))) min left"
+            return "\(Int(ceil(slot.timeRemaining / 60))) min left · \(ScheduleEngine.timeString(slot.endDate))"
         case .betweenPeriods:
             guard let next = state.nextSlot else { return "" }
-            return "Starts in \(Int(ceil(next.startDate.timeIntervalSince(now) / 60))) min"
+            return "Starts in \(Int(ceil(next.startDate.timeIntervalSince(now) / 60))) min · \(ScheduleEngine.timeString(next.startDate))"
         case .beforeSchool:
             guard let next = state.nextSlot else { return "No school today" }
             let mins = Int(ceil(next.startDate.timeIntervalSince(now) / 60))
@@ -326,9 +326,10 @@ struct ScheduleHeaderPill: View {
         let weekday = cal.component(.weekday, from: now)
         switch state.dayState {
         case .inSession:
-            return state.currentSlot?.displayName
+            // No time here — it wouldn't fit, and the next bell is already up top.
+            return state.nextSlot.map { "Next: \($0.displayName)" } ?? "Last class"
         case .betweenPeriods:
-            return state.nextSlot?.displayName
+            return state.nextSlot.map { "Next: \($0.displayName)" }
         case .beforeSchool:
             if let label = scheduleLabel(suppressRegular: false) { return label }
             return nil
