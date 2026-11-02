@@ -339,27 +339,33 @@ final class BellScheduleParser {
 
         let dataLines = Array(afterHeader[dataStart...])
 
+        // A row is a name followed by two times. Some tables add a minutes
+        // total after that and some don't — Nov 2 2026's liturgy schedule had
+        // a blank fourth column, which arrives as nothing — so rows are found
+        // by that shape rather than counted off in fours. Counting in fours
+        // slid the rows out of step and kept only Periods 0, 3 and 5. A total
+        // ("50") is never followed by a time, so it's stepped over, never
+        // read as the next row's period number.
         var periods: [Period] = []
         var i = 0
-        while i + 3 < dataLines.count {
-            let name     = dataLines[i]
-            let startStr = dataLines[i + 1]
-            let endStr   = dataLines[i + 2]
-            i += 4
-
+        while i + 2 < dataLines.count {
+            let name = dataLines[i]
             guard !columnHeaders.contains(name.lowercased()),
-                  let startComps = parseTime(startStr),
-                  let endComps   = parseTime(endStr) else { continue }
+                  parseTime(name) == nil,
+                  let startComps = parseTime(dataLines[i + 1]),
+                  let endComps   = parseTime(dataLines[i + 2])
+            else { i += 1; continue }
 
-            let period = Period(
+            periods.append(Period(
                 id: "\(event.id)-\(periods.count)",
                 name: normalizeName(name),
                 startTime: startComps,
                 endTime: endComps
-            )
-            periods.append(period)
+            ))
+            i += 3
         }
 
+        periods = Self.clippingOverlaps(periods)
         guard !periods.isEmpty else { return nil }
 
         return BellSchedule(
@@ -428,6 +434,7 @@ final class BellScheduleParser {
         }
 
         guard periods.count >= 3 else { return nil }
+        periods = Self.clippingOverlaps(periods)
 
         return BellSchedule(
             id: event.id,
@@ -436,6 +443,25 @@ final class BellScheduleParser {
             periods: periods,
             sourceEventID: event.id
         )
+    }
+
+    /// Rows in time order, with any row that runs into the next one cut off
+    /// where the next one starts. A schedule can't have two things at once —
+    /// the header, the Live Activity and the bells sent to the worker all
+    /// assume one slot at a time — and an overlap is a typo on the posting:
+    /// Nov 2 2026 listed "Mass 12:15–1:45" across Periods 5 and 6.
+    static func clippingOverlaps(_ periods: [Period]) -> [Period] {
+        func minutes(_ c: DateComponents) -> Int { (c.hour ?? 0) * 60 + (c.minute ?? 0) }
+        let sorted = periods.enumerated().sorted {
+            (minutes($0.element.startTime), $0.offset) < (minutes($1.element.startTime), $1.offset)
+        }.map(\.element)
+        return sorted.enumerated().compactMap { i, p in
+            guard i + 1 < sorted.count, minutes(p.endTime) > minutes(sorted[i + 1].startTime) else { return p }
+            let next = sorted[i + 1].startTime
+            // Starts no earlier than the next row: nothing left of it.
+            guard minutes(next) > minutes(p.startTime) else { return nil }
+            return Period(id: p.id, name: p.name, startTime: p.startTime, endTime: next)
+        }
     }
 
     /// "First Period" / "1st Period" / "Period 1" → "Period 1", so the block

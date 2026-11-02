@@ -105,6 +105,37 @@ final class BellScheduleParserTests: XCTestCase {
         XCTAssertEqual(parser.parse(from: event).first?.scheduleType, .regular)
     }
 
+    // MARK: Three-column tables (no Total column)
+
+    /// Nov 2 2026, verbatim from the feed (contact line removed): the bell
+    /// schedule sits inside "Liturgy with Professional Dress", and its table
+    /// has Period / Begin / End and a blank fourth column, which arrives as
+    /// nothing. Read four lines at a time, the rows slid out of step and only
+    /// Periods 0, 3 and 5 survived. It also posts "Mass 12:15–1:45", which
+    /// runs over Periods 5 and 6 — almost certainly lunch.
+    func test_threeColumnTable_everyRowParsed_overlapClipped() {
+        let desc = "Liturgy with Professional Dress\n\n\n\n\nRegular Schedule (1-7)\n\n\n\n\nFirst Bell @ 7:55AM | 40 minute classes\n\n\n\n\nPeriod\n\n\nBegin\n\n\nEnd\n\n \n\n\n\n0\n\n\n6:45\n\n\n7:45\n\n \n\n\n\n1\n\n\n8:00\n\n\n8:40\n\n \n\n\n\n2\n\n\n8:45\n\n\n9:25\n\n \n\n\n\nBreak\n\n\n9:25\n\n\n9:35\n\n \n\n\n\n3\n\n\n9:40\n\n\n10:20\n\n \n\n\n\n4\n\n\n10:25\n\n\n11:05\n\n \n\n\n\nLiturgy\n\n\n11:10\n\n\n12:15\n\n \n\n\n\nMass\n\n\n12:15\n\n\n1:45\n\n \n\n\n\n5\n\n\n12:50\n\n\n1:30\n\n \n\n\n\n6\n\n\n1:35\n\n\n2:15\n\n \n\n\n7\n2:20\n3:00\n \n\n\n8\n3:05\n3:45\n \n\n\n\n\n"
+        let event = makeEvent(description: desc, title: "Liturgy with Professional Dress")
+        guard let s = parser.parse(from: event).first else { return XCTFail("nil schedule") }
+        func hm(_ c: DateComponents) -> String { String(format: "%d:%02d", c.hour ?? -1, c.minute ?? -1) }
+        let rows = s.periods.map { "\($0.name) \(hm($0.startTime))-\(hm($0.endTime))" }
+        XCTAssertEqual(rows, [
+            "Period 0 6:45-7:45", "Period 1 8:00-8:40", "Period 2 8:45-9:25", "Break 9:25-9:35",
+            "Period 3 9:40-10:20", "Period 4 10:25-11:05", "Liturgy 11:10-12:15",
+            "Mass 12:15-12:50",                      // posted to 1:45; ends where Period 5 starts
+            "Period 5 12:50-13:30", "Period 6 13:35-14:15", "Period 7 14:20-15:00", "Period 8 15:05-15:45",
+        ])
+        XCTAssertEqual(s.scheduleType, .regularLiturgy)
+    }
+
+    /// The usual four-column table still parses the same — a minutes total
+    /// isn't mistaken for the next row's period number.
+    func test_fourColumnTable_totalNotMistakenForPeriod() {
+        let desc = "Regular Schedule\nPeriod\nBegin\nEnd\nTotal\n1\n8:00\n8:50\n50\n2\n8:55\n9:45\n50\nBreak\n9:45\n9:55\n10\n3\n10:00\n10:50\n50"
+        let event = makeEvent(description: desc, title: "Regular Schedule")
+        XCTAssertEqual(parser.parse(from: event).first?.periods.map(\.name), ["Period 1", "Period 2", "Break", "Period 3"])
+    }
+
     // MARK: 4.6 Schedule type inferred as lateStart
 
     func test_scheduleType_lateStart() {
