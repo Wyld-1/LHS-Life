@@ -365,7 +365,7 @@ final class BellScheduleParser {
             i += 3
         }
 
-        periods = Self.clippingOverlaps(periods)
+        periods = Self.namingMissingLunch(Self.clippingOverlaps(periods))
         guard !periods.isEmpty else { return nil }
 
         return BellSchedule(
@@ -434,7 +434,7 @@ final class BellScheduleParser {
         }
 
         guard periods.count >= 3 else { return nil }
-        periods = Self.clippingOverlaps(periods)
+        periods = Self.namingMissingLunch(Self.clippingOverlaps(periods))
 
         return BellSchedule(
             id: event.id,
@@ -462,6 +462,25 @@ final class BellScheduleParser {
             guard minutes(next) > minutes(p.startTime) else { return nil }
             return Period(id: p.id, name: p.name, startTime: p.startTime, endTime: next)
         }
+    }
+
+    /// Every school day has a lunch. When the posting has no Lunch row but
+    /// lists the liturgy twice in a row ("Liturgy 11:10–12:15", then "Mass
+    /// 12:15–1:45" on Nov 2 2026 — the same service, and the second one sits
+    /// where lunch goes), the second is the lunch, mislabeled. Only that
+    /// case: a day that posts its Lunch, or one Mass, is left as posted.
+    static func namingMissingLunch(_ periods: [Period]) -> [Period] {
+        guard !periods.contains(where: { $0.name.lowercased().contains("lunch") }) else { return periods }
+        func isService(_ p: Period) -> Bool {
+            let n = p.name.lowercased()
+            return n.contains("mass") || n.contains("liturgy")
+        }
+        var out = periods
+        if let i = out.indices.dropFirst().first(where: { isService(out[$0]) && isService(out[$0 - 1]) }) {
+            let p = out[i]
+            out[i] = Period(id: p.id, name: "Lunch", startTime: p.startTime, endTime: p.endTime)
+        }
+        return out
     }
 
     /// "First Period" / "1st Period" / "Period 1" → "Period 1", so the block

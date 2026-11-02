@@ -122,10 +122,25 @@ final class BellScheduleParserTests: XCTestCase {
         XCTAssertEqual(rows, [
             "Period 0 6:45-7:45", "Period 1 8:00-8:40", "Period 2 8:45-9:25", "Break 9:25-9:35",
             "Period 3 9:40-10:20", "Period 4 10:25-11:05", "Liturgy 11:10-12:15",
-            "Mass 12:15-12:50",                      // posted to 1:45; ends where Period 5 starts
+            "Lunch 12:15-12:50",                     // posted as "Mass 12:15-1:45": a second liturgy, no lunch posted
             "Period 5 12:50-13:30", "Period 6 13:35-14:15", "Period 7 14:20-15:00", "Period 8 15:05-15:45",
         ])
         XCTAssertEqual(s.scheduleType, .regularLiturgy)
+    }
+
+    /// Only a doubled liturgy on a day with no lunch is renamed. A posted
+    /// Lunch, or a single Mass, stays as posted.
+    func test_missingLunch_onlyTheDoubledLiturgyCase() {
+        func names(_ desc: String) -> [String] {
+            parser.parse(from: makeEvent(description: desc, title: "Liturgy Schedule")).first?.periods.map(\.name) ?? []
+        }
+        let head = "Liturgy Schedule\nPeriod\nBegin\nEnd\n1\n8:00\n8:40\n"
+        XCTAssertEqual(names(head + "Mass\n9:00\n10:00\nLunch\n10:00\n10:30\n2\n10:35\n11:15"),
+                       ["Period 1", "Mass", "Lunch", "Period 2"], "lunch posted: untouched")
+        XCTAssertEqual(names(head + "Mass\n9:00\n10:00\n2\n10:05\n10:45"),
+                       ["Period 1", "Mass", "Period 2"], "one Mass: untouched")
+        XCTAssertEqual(names(head + "Liturgy\n9:00\n10:00\nMass\n10:00\n10:30\n2\n10:35\n11:15"),
+                       ["Period 1", "Liturgy", "Lunch", "Period 2"])
     }
 
     /// The usual four-column table still parses the same — a minutes total
