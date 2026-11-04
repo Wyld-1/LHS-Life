@@ -164,11 +164,26 @@ private struct DayView: View {
     /// The day's bell schedule was posted but couldn't be read.
     private var isSelectedDayUnreadable: Bool { store.isUnreadable(on: uiState.selectedDate) }
 
-    private var isSelectedDayEmpty: Bool {
+    /// The posted holiday on the selected day — "Veterans Day - School
+    /// Holiday" — if there's no school.
+    private var selectedDayHoliday: SchoolEvent? {
+        store.events(on: DateFormatter.isoDay.string(from: uiState.selectedDate)).first { $0.isHoliday }
+    }
+
+    /// No bell blocks and no timed events on the grid. Schedules-category
+    /// events don't count: the day view never draws them (the bells are the
+    /// schedule), so a day with only those looked loaded but showed nothing.
+    private var isSelectedDayGridEmpty: Bool {
         let dayKey = DateFormatter.isoDay.string(from: uiState.selectedDate)
         let noPeriods = store.bellSchedules[dayKey]?.periods.isEmpty ?? true
-        let noEvents  = store.events(on: dayKey).isEmpty
-        return noPeriods && noEvents
+        let noTimed = !store.events(on: dayKey).contains { !$0.isAllDay && $0.category != .schedules }
+        return noPeriods && noTimed
+    }
+
+    private var isSelectedDayEmpty: Bool {
+        let dayKey = DateFormatter.isoDay.string(from: uiState.selectedDate)
+        let noAllDay = !store.events(on: dayKey).contains { $0.isAllDay && $0.category != .schedules }
+        return isSelectedDayGridEmpty && noAllDay
     }
 
     var body: some View {
@@ -338,6 +353,16 @@ private struct DayView: View {
                 }
                 .padding(.top, LS.contentTopInset + 96)
                 .padding(.bottom, 150)
+            } else if let holiday = selectedDayHoliday, isSelectedDayGridEmpty {
+                VStack {
+                    Spacer(minLength: 0)
+                    NoSchoolDayView(holiday: holiday.title,
+                                    isToday: Calendar.current.isDate(uiState.selectedDate, inSameDayAs: DebugClock.shared.now))
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, LS.contentTopInset + 96)
+                .padding(.bottom, 150)
+                .allowsHitTesting(false)
             } else if isSelectedDayEmpty {
                 VStack {
                     Spacer(minLength: 0)
@@ -393,6 +418,33 @@ private struct EmptyDayView: View {
                 .font(.lsHeadline)
                 .foregroundStyle(Color.lsSecondary)
         }
+    }
+}
+
+// MARK: - No School Day View
+// A day the calendar posts as a holiday or a day off. Without this the day
+// view was blank — the holiday is a Schedules-category event, which the grid
+// never draws — and looked like it hadn't loaded. Same look as EmptyDayView;
+// the holiday's own name underneath, as the school website shows it.
+
+private struct NoSchoolDayView: View {
+    let holiday: String
+    let isToday: Bool
+
+    var body: some View {
+        VStack(spacing: LS.sm) {
+            Image(systemName: "sun.max")
+                .font(.system(size: 40, weight: .medium))
+                .foregroundStyle(Color.lsTertiary)
+            Text(isToday ? "No school today" : "No school")
+                .font(.lsHeadline)
+                .foregroundStyle(Color.lsSecondary)
+            Text(holiday)
+                .font(.lsCaption)
+                .foregroundStyle(Color.lsTertiary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, LS.lg)
     }
 }
 
@@ -912,8 +964,11 @@ private struct AllDayStrip: View {
     let onSelect: (EventDetailItem) -> Void
 
     private var dayKey: String { DateFormatter.isoDay.string(from: date) }
+    /// All-day events, and the day's holiday if it's a day off. Other
+    /// Schedules-category events stay hidden — the bells are the schedule —
+    /// but a holiday is news, and the school website shows it the same way.
     private var allDayEvents: [SchoolEvent] {
-        store.events(on: dayKey).filter { $0.isAllDay && $0.category != .schedules }
+        store.events(on: dayKey).filter { $0.isAllDay && ($0.category != .schedules || $0.isHoliday) }
     }
 
     private func color(for event: SchoolEvent) -> Color { event.category.pillColor }
