@@ -56,7 +56,7 @@ struct NextBellIntent: AppIntent {
                 className: nextName, color: nextColor,
                 progress: nil, statusText: "Starts at \(nextStart)"
             ))
-        case .afterSchool, .noSchedule, .pathwaysDay, .holiday:
+        case .afterSchool, .noSchedule, .pathwaysDay, .holiday, .unreadable:
             return .result(dialog: dialog)
         }
     }

@@ -298,18 +298,8 @@ final class BellScheduleParser {
             if !schedules.isEmpty { return schedules }
         }
         if let schedule = parseSingle(from: event) { return [schedule] }
-
-        // Mass of the Holy Spirit / back-to-school early dismissal day — falls
-        // back to last year's known sequence until CalendarWiz posts a real
-        // table for the new year. Narrow match (exact known title + release
-        // time) so a genuinely different early-dismissal day later in the year
-        // doesn't get this specific sequence by accident. Only reached once a
-        // real parse above has already failed, so a posted table always wins.
-        let titleLower = event.title.lowercased()
-        if titleLower.contains("early dismissal") && titleLower.contains("11:15") {
-            return [massOfHolySpiritSchedule(on: event.startDate, graduationYear: graduationYear)]
-        }
-
+        // Nothing readable. No stand-in times: ScheduleResolver reports the
+        // day and the app points to the La Salle calendar instead.
         return []
     }
 
@@ -625,52 +615,5 @@ final class BellScheduleParser {
             if let _ = Int(raw) { return "Period \(raw)" }
             return raw.capitalized
         }
-    }
-
-    // MARK: - Mass of the Holy Spirit Schedule Factory
-    //
-    // Annual back-to-school day: attendance, class meetings + photos (order
-    // swapped by grade group), then Mass together, released 11:15 AM. Grade-
-    // aware the same way seniorPresentationSchedule is above — juniors/seniors
-    // and freshmen/sophomores do the two blocks in opposite order. Falls back
-    // to a neutral combined label for both blocks if grade can't be resolved,
-    // rather than guessing which group the student is actually in.
-
-    private func massOfHolySpiritSchedule(on date: Date, graduationYear: Int?) -> BellSchedule {
-        let dayKey = DateFormatter.isoDay.string(from: date)
-        let grade  = graduationYear.flatMap { PathwaysService.gradeLevel(graduationYear: $0, on: date) }
-
-        func t(_ h: Int, _ m: Int) -> DateComponents {
-            var c = DateComponents(); c.hour = h; c.minute = m; return c
-        }
-
-        let firstBlockName: String
-        let secondBlockName: String
-        if let grade, grade >= 11 {
-            firstBlockName  = "Class Meeting"
-            secondBlockName = "Photos"
-        } else if let grade, grade <= 10 {
-            firstBlockName  = "Photos"
-            secondBlockName = "Class Meeting"
-        } else {
-            firstBlockName  = "Class Meeting / Photos"
-            secondBlockName = "Class Meeting / Photos"
-        }
-
-        let periods = [
-            Period(id: "\(dayKey)-mhs-1",    name: "Period 1",                startTime: t(8,0),  endTime: t(8,5)),
-            Period(id: "\(dayKey)-mhs-b1",   name: firstBlockName,            startTime: t(8,5),  endTime: t(9,5)),
-            Period(id: "\(dayKey)-mhs-pass", name: "Passing",                 startTime: t(9,5),  endTime: t(9,10)),
-            Period(id: "\(dayKey)-mhs-b2",   name: secondBlockName,           startTime: t(9,10), endTime: t(10,10)),
-            Period(id: "\(dayKey)-mhs-mass", name: "Mass of the Holy Spirit", startTime: t(10,10), endTime: t(11,15)),
-        ]
-
-        return BellSchedule(
-            id: "mass-holy-spirit-\(dayKey)",
-            date: date,
-            scheduleType: .earlyRelease,
-            periods: periods,
-            sourceEventID: "floor-last-year"
-        )
     }
 }

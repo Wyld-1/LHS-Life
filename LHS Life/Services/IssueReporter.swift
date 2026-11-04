@@ -34,8 +34,12 @@ enum IssueReporter {
     enum Kind: String {
         /// The CalendarWiz feed didn't answer, or didn't parse.
         case calendarFetch      = "calendar_fetch"
-        /// A day's schedule was posted as a picture the app couldn't read.
-        case scheduleImage      = "schedule_image"
+        /// A school day's posted bell schedule couldn't be read — no times, a
+        /// picture that won't read, or a parse that fails ScheduleValidator.
+        /// Subject is the day ("2026-11-02"), and upcoming days are reported
+        /// too, so the posting can be fixed before anyone needs it. Replaced
+        /// "schedule_image", which covered pictures only.
+        case scheduleUnreadable = "schedule_unreadable"
         /// ActivityKit refused to start the Live Activity.
         case liveActivityStart  = "live_activity_start"
         /// The worker refused or failed a report of today's bells
@@ -50,7 +54,7 @@ enum IssueReporter {
     ///
     /// `subject` separates things that share a kind but are different
     /// problems — Schoology being down is not PowerSchool being down, and
-    /// Tuesday's unreadable schedule picture is not Thursday's. Without it
+    /// Tuesday's unreadable schedule is not Thursday's. Without it
     /// the first one reported each day would hide the rest.
     ///
     /// Fire-and-forget by design: a failure to report a failure is not worth

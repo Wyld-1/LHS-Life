@@ -13,6 +13,8 @@
 //  Every one takes an optional date and defaults to today. On a day without
 //  school for this student (weekend, holiday, break, their Pathways day) the
 //  time actions return nothing, which Shortcuts' "If … has any value" checks.
+//  On a school day whose schedule couldn't be read they stop with an error
+//  instead, so an alarm automation fails where you can see it.
 //
 //  They answer from CalendarStore.schoolDay(on:), the same source as the app's
 //  own header, so a shortcut and the app can't disagree.
@@ -21,15 +23,26 @@
 import AppIntents
 import Foundation
 
+/// A school day whose bell schedule couldn't be read. Thrown rather than
+/// answered with "no value": an automation would read that as no school and
+/// quietly skip its alarm. A thrown error stops the shortcut with a message.
+struct UnreadableScheduleError: Error, CustomLocalizedStringResourceConvertible {
+    var localizedStringResource: LocalizedStringResource {
+        "LHS Life couldn't read this day's bell schedule. Check the La Salle calendar."
+    }
+}
+
 /// Shared plumbing: make sure there's data, then ask the store.
 private enum SchoolDayLookup {
     @MainActor
-    static func day(on date: Date?, store: CalendarStore, settings: UserSettings) async
+    static func day(on date: Date?, store: CalendarStore, settings: UserSettings) async throws
         -> (start: Date, end: Date, scheduleName: String)?
     {
         guard settings.accessApproved else { return nil }
         await AppIntentSupport.ensureDataLoaded(store: store, settings: settings)
-        return store.schoolDay(on: date ?? Date())
+        let day = date ?? Date()
+        if store.isUnreadable(on: day) { throw UnreadableScheduleError() }
+        return store.schoolDay(on: day)
     }
 }
 
@@ -51,7 +64,7 @@ struct GetSchoolStartTimeIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<Date?> {
-        let day = await SchoolDayLookup.day(on: date, store: store, settings: settings)
+        let day = try await SchoolDayLookup.day(on: date, store: store, settings: settings)
         return .result(value: day?.start)
     }
 }
@@ -74,7 +87,7 @@ struct GetSchoolEndTimeIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<Date?> {
-        let day = await SchoolDayLookup.day(on: date, store: store, settings: settings)
+        let day = try await SchoolDayLookup.day(on: date, store: store, settings: settings)
         return .result(value: day?.end)
     }
 }
@@ -97,7 +110,7 @@ struct GetScheduleTypeIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<String?> {
-        let day = await SchoolDayLookup.day(on: date, store: store, settings: settings)
+        let day = try await SchoolDayLookup.day(on: date, store: store, settings: settings)
         return .result(value: day?.scheduleName)
     }
 }
@@ -120,7 +133,13 @@ struct IsThereSchoolIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
-        let day = await SchoolDayLookup.day(on: date, store: store, settings: settings)
-        return .result(value: day != nil)
+        // An unreadable schedule is still a school day: answer yes rather
+        // than stop. Only the actions that need the times throw.
+        do {
+            let day = try await SchoolDayLookup.day(on: date, store: store, settings: settings)
+            return .result(value: day != nil)
+        } catch is UnreadableScheduleError {
+            return .result(value: true)
+        }
     }
 }

@@ -161,6 +161,9 @@ private struct DayView: View {
     // to show, so this only trips on genuinely blank days (weekends with
     // nothing on them, unscheduled breaks, etc.), not "school day with no
     // extra events layered on top."
+    /// The day's bell schedule was posted but couldn't be read.
+    private var isSelectedDayUnreadable: Bool { store.isUnreadable(on: uiState.selectedDate) }
+
     private var isSelectedDayEmpty: Bool {
         let dayKey = DateFormatter.isoDay.string(from: uiState.selectedDate)
         let noPeriods = store.bellSchedules[dayKey]?.periods.isEmpty ?? true
@@ -324,7 +327,18 @@ private struct DayView: View {
             // AppDock — entirely outside what this view can see or measure)
             // aren't available here. If it's off, these two padding numbers
             // are the ones to nudge.
-            if isSelectedDayEmpty {
+            if isSelectedDayUnreadable {
+                // Shown whatever else is on the day — the posting the schedule
+                // was in is itself an event — and tappable, unlike the empty
+                // state below: the link is the whole point.
+                VStack {
+                    Spacer(minLength: 0)
+                    UnreadableDayView()
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, LS.contentTopInset + 96)
+                .padding(.bottom, 150)
+            } else if isSelectedDayEmpty {
                 VStack {
                     Spacer(minLength: 0)
                     EmptyDayView(dayKey: DateFormatter.isoDay.string(from: uiState.selectedDate))
@@ -379,6 +393,40 @@ private struct EmptyDayView: View {
                 .font(.lsHeadline)
                 .foregroundStyle(Color.lsSecondary)
         }
+    }
+}
+
+// MARK: - Unreadable Day View
+// A school day whose bell schedule was posted but couldn't be read. Laid out
+// like EmptyDayView, on a card so it reads over whatever events the day has,
+// with a link to the school's own calendar — the source of truth the app
+// failed to read. The app never shows a guessed schedule instead.
+
+private struct UnreadableDayView: View {
+    var body: some View {
+        VStack(spacing: LS.sm) {
+            Image(systemName: "calendar.badge.exclamationmark")
+                .font(.system(size: 40, weight: .medium))
+                .foregroundStyle(Color.lsTertiary)
+            Text("Couldn't read this day's\nbell schedule")
+                .font(.lsHeadline)
+                .foregroundStyle(Color.lsSecondary)
+                .multilineTextAlignment(.center)
+            Link(destination: AppConstants.schoolCalendarURL) {
+                Text("Open the La Salle calendar")
+                    .font(.lsCaption.weight(.semibold))
+                    .foregroundStyle(Color.lsBlue)
+                    .padding(.horizontal, LS.md)
+                    .frame(height: LS.chipHeight)
+                    .background(Color.lsBlue.opacity(0.12))
+                    .clipShape(Capsule())
+            }
+            .padding(.top, LS.xs)
+        }
+        .padding(LS.lg)
+        .background(Color.lsSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.lsTertiary.opacity(0.25), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
     }
 }
 

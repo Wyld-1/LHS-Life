@@ -61,6 +61,13 @@ enum AppConstants {
         InstallInfo.apnsEnvironment == "sandbox" ? broadcastChannelSandbox : broadcastChannelProduction
     }
 
+    // MARK: - School calendar
+
+    /// La Salle's own calendar page — the source of truth for bell schedules.
+    /// It embeds the same CalendarWiz calendar the app reads, so when the app
+    /// can't read a day's schedule, this is where the student can.
+    static let schoolCalendarURL = URL(string: "https://www.lasalleyakima.org/events")!
+
     // MARK: - App Store
 
     /// The app's numeric Apple ID (App Store Connect → App Information).

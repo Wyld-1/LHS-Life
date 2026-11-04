@@ -173,6 +173,14 @@ final class LiveActivityService {
             lastStartFailure = "Needs iOS 18"
             return
         }
+        // A school day whose schedule couldn't be read: no card. One that moves
+        // at the wrong bells is worse than none — the header points to the
+        // La Salle calendar instead.
+        if CalendarStore.shared.isUnreadable(on: Date()) {
+            LHSLogger.liveActivity.notice("bail: today's schedule couldn't be read")
+            lastStartFailure = "Couldn't read today's bell schedule"
+            return
+        }
         guard let schedule = schedule else {
             LHSLogger.liveActivity.error("bail: schedule is nil")
             lastStartFailure = "No bell schedule for today"

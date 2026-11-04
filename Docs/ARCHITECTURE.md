@@ -145,16 +145,20 @@ foreground (30 s floor)               ├─► CalendarStore.refresh()
 pull-to-refresh on the day view       ┘
         ICalService.fetch  (one retry after 3 s on a connection problem)
         ICalParser          → [SchoolEvent]
-        applyEvents         → bell schedules for every day:
-             BellScheduleParser   posted text, in any of its formats
-             floor rules          days with no posted times get the standard
-                                  schedule for that kind of day
-             special days         Pathways, Serve-a-thon, Class Orientation, finals
-        applyImageSchedules → days posted as a picture: download, OCR, replace
-                              the floor-rule guess with the real bells
+        applyEvents → ScheduleResolver → for every day, ONE of:
+             trusted schedule     BellScheduleParser (posted text, any format)
+                                  or a cached picture reading, passed by
+                                  ScheduleValidator
+             unreadable           a posting that couldn't be read → ScheduleProblem
+             nothing              no posting (or a holiday)
+             built in             the serving grade's Serve-a-thon day,
+                                  Senior Presentation, per-grade finals
+        applyImageSchedules → unreadable days posted as a picture: download,
+                              OCR, validate; a good reading replaces the problem
+        IssueReporter       → every unreadable day from today on
+                              (schedule_unreadable) + anything else that failed
         NotificationService → reschedule every reminder from the new data
         SharedStore         → widget copy
-        IssueReporter       → only if something the school can fix failed
 ```
 
 - **Bell schedule formats.** CalendarWiz descriptions arrive as stacked tables
@@ -162,9 +166,32 @@ pull-to-refresh on the day view       ┘
   Period`), HTML finals tables covering several days, or just an image.
   `BellScheduleParser.parseAll` returns `[BellSchedule]` because one finals
   event fills in several days.
+- **Read, never guess.** `ScheduleResolver` (pure, so a whole year of the
+  real feed runs through it in a test) never fills a day with a stand-in. A
+  posting is checked by `ScheduleValidator` before anything uses it: every
+  period it declares ("Regular Schedule (1-7)", "(1,3,5,7)", "(2,4,6)") must
+  be there — or, without a declaration, the usual set for its type — and no
+  block may end before it starts, repeat, or fall outside 5 AM–6 PM. A day
+  that fails is **unreadable**: `ScheduleEngine.DayState.unreadable`, which
+  every switch over day states must handle. The header says "Can't read
+  schedule" and opens the La Salle calendar (`AppConstants.schoolCalendarURL`,
+  lasalleyakima.org/events); the day view shows the same, with a link; no
+  Live Activity starts; reminders built from bell times (late start, school
+  starts, Live Activity nudges, different-schedule) skip the day because it
+  has no schedule; Siri says so; the time Shortcuts actions stop with an
+  error rather than return nothing (an alarm automation would read "nothing"
+  as no school); "Next class" homework counts the day as a possible meeting.
+  This replaced "floor rules" that filled such days with the standard
+  Regular, Odd or Even Block times, Regular on Professional Dress days and
+  for grades not serving at Serve-a-thon, and last year's Mass of the Holy
+  Spirit times.
+- **Postings vs. mentions.** `SchoolEvent.hasBellSchedule` matches any mention
+  of "schedule" or "period" and decides what's worth trying to parse; only a
+  real posting (Schedules category, a schedule title, or four or more times in
+  the description) can make a day unreadable.
 - **Picture schedules.** `ScheduleImageParser` runs Vision text recognition on
-  the CPU, off the main actor. Only floor-rule days are overridden — a real
-  posted table always wins. Results are cached per image.
+  the CPU, off the main actor, only for days still unreadable from text.
+  Readings are validated like any parse and cached per image.
 - **Event facts** are derived, not stored: `SchoolEvent` computes category,
   `isHomeGame`, `sport`, a time parsed from the title for "all day" games, and
   `isHoliday` (Schedules-category events only — an event titled "Christmas
@@ -345,8 +372,13 @@ Apple ─► every card on the channel; each works out its own class
   phones for broadcast.
 - **Problem reports.** `IssueReporter` sends `POST /report` at most once per
   device, per problem, per day — only for things the school can fix (calendar
-  unreachable, schedule picture unreadable, a school site down, a bell report
-  refused). Each report carries the anonymous install ID, app and iOS version
+  unreachable, a school day's schedule unreadable, a school site down, a bell
+  report refused). Unreadable schedules (`schedule_unreadable`, subject = the
+  day) are sent for upcoming days too, and the Worker keeps ONE record per day
+  school-wide, written only if absent — one per phone would be thousands of
+  KV writes a day. `/status` leads with them as warnings: every unreadable
+  day from today on that phones reported in the last 48 hours, with the
+  reason and a link to the La Salle calendar; fixing the posting clears it. Each report carries the anonymous install ID, app and iOS version
   and a short description. A student's own bad connection is classed as
   `network`, not `server`. Reports expire after 7 days.
 - **Pages.** `/health` (open): `broadcast: ok, last 08:55` or

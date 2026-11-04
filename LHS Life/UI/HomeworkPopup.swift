@@ -375,7 +375,7 @@ struct HomeworkPopup: View {
         case .betweenPeriods:
             return previousSlotPeriodID()
 
-        case .beforeSchool, .afterSchool, .noSchedule, .pathwaysDay, .holiday:
+        case .beforeSchool, .afterSchool, .noSchedule, .pathwaysDay, .holiday, .unreadable:
             return nil
         }
     }

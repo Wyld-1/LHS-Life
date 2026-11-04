@@ -46,6 +46,7 @@ struct ScheduleHeaderPill: View {
     @State private var now: Date = Date()
     @State private var timer: Timer? = nil
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
 
     // MARK: Easter egg — trigger only
     //
@@ -143,7 +144,10 @@ struct ScheduleHeaderPill: View {
         }
         .contentShape(Capsule())
         .onTapGesture {
-            if let event = tappableEvent, let onEventTap {
+            // The schedule couldn't be read: the school's calendar has it.
+            if state.dayState == .unreadable && !inAPMode {
+                openURL(AppConstants.schoolCalendarURL)
+            } else if let event = tappableEvent, let onEventTap {
                 onEventTap(event)
             } else {
                 onPillTap?()
@@ -293,6 +297,7 @@ struct ScheduleHeaderPill: View {
         case .noSchedule:
             let wd = Calendar.current.component(.weekday, from: now)
             return (wd >= 2 && wd <= 6) ? "No school today" : weekendPrimary
+        case .unreadable:    return "Can't read schedule"
         }
     }
 
@@ -344,6 +349,7 @@ struct ScheduleHeaderPill: View {
             default: return tomorrowSecondary
             }
         case .pathwaysDay: return nil
+        case .unreadable:  return "Tap for the La Salle calendar"
         }
     }
 

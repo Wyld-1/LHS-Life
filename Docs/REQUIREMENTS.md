@@ -45,9 +45,13 @@ A change that breaks one of these is revised before it ships.
   event worth knowing about. The current class goes without saying.
 
 ### Right, or quiet
-- A wrong schedule is worse than none. Posted times beat inferred ones; a
-  schedule posted as a picture is read rather than guessed; a day with no
-  posted times uses the standard schedule for that kind of day.
+- A wrong schedule is worse than none, and the La Salle calendar is the
+  source of truth. Schedules are read — from text or a posted picture — and
+  never guessed. A school day whose posting can't be read, or reads as
+  incomplete (missing periods it declares), shows "Can't read schedule" with
+  a link to the La Salle calendar, starts no Live Activity, sends no reminder
+  built from bell times, and is reported so the server's dashboard warns
+  about it, days ahead when possible.
 - Holidays come only from Schedules-category events, so an event title that
   merely mentions a holiday can't cancel school.
 - The Live Activity never shows a confident lie. After a student's last

@@ -95,6 +95,7 @@ struct NextClassIntent: AppIntent {
         case .noSchedule:   return .result(dialog: "There's no school today.")
         case .pathwaysDay:  return .result(dialog: "It's a Pathways day — no on-campus classes.")
         case .holiday:      return .result(dialog: "There's no school today.")
+        case .unreadable:   return .result(dialog: "I couldn't read today's bell schedule. Check the La Salle calendar.")
         }
     }
 

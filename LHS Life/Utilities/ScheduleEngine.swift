@@ -51,6 +51,10 @@ enum ScheduleEngine {
         case betweenPeriods            // Between two periods (passing time / break)
         case afterSchool               // Past last period
         case noSchedule                // No bell schedule for this day
+        /// A school day whose posted bell schedule couldn't be read. Never a
+        /// guessed schedule instead: the La Salle calendar is the source of
+        /// truth, so the app says so and points there. See ScheduleResolver.
+        case unreadable
         case pathwaysDay               // Student is off for Pathways
         case holiday                   // School holiday / no school
     }
@@ -63,14 +67,16 @@ enum ScheduleEngine {
         schedule: BellSchedule?,
         settings: UserSettings,
         isPathwaysDay: Bool = false,
-        isHoliday: Bool = false
+        isHoliday: Bool = false,
+        isUnreadable: Bool = false
     ) -> ScheduleState {
 
         if isHoliday     { return ScheduleState(date: date, currentSlot: nil, nextSlot: nil, dayState: .holiday) }
         if isPathwaysDay { return ScheduleState(date: date, currentSlot: nil, nextSlot: nil, dayState: .pathwaysDay) }
 
         guard let schedule = schedule else {
-            return ScheduleState(date: date, currentSlot: nil, nextSlot: nil, dayState: .noSchedule)
+            return ScheduleState(date: date, currentSlot: nil, nextSlot: nil,
+                                 dayState: isUnreadable ? .unreadable : .noSchedule)
         }
 
         let slots = orderedSlots(from: schedule, settings: settings)
@@ -136,6 +142,7 @@ enum ScheduleEngine {
                 : "School starts in \(mins) min"
         case .afterSchool:  return "School's out"
         case .noSchedule:   return "No schedule today"
+        case .unreadable:   return "Today's bell schedule couldn't be read. Check the La Salle calendar"
         case .pathwaysDay:  return "Pathways Day — off campus"
         case .holiday:      return "No school today"
         }
@@ -241,19 +248,25 @@ enum ScheduleEngine {
     /// weekend, and a Monday holiday rolls on to Tuesday. `isSchoolDay` rules
     /// out holidays and the student's own Pathways days. Three weeks ahead at
     /// most; nil if the class doesn't meet in that time (a break, Jan Term).
+    ///
+    /// A school day whose schedule couldn't be read (`isUnreadable`) counts
+    /// as a meeting: the class may well meet, and homework due a day early
+    /// beats homework due a day late.
     static func nextMeeting(
         of period: Int,
         after date: Date,
         isSchoolDay: (Date) -> Bool,
         schedule: (String) -> BellSchedule?,
+        isUnreadable: (String) -> Bool = { _ in false },
         calendar: Calendar = .current
     ) -> Date? {
         let today = calendar.startOfDay(for: date)
         for offset in 1...21 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: today),
-                  isSchoolDay(day),
-                  let bells = schedule(DateFormatter.isoDay.string(from: day))
-            else { continue }
+                  isSchoolDay(day) else { continue }
+            let key = DateFormatter.isoDay.string(from: day)
+            if isUnreadable(key) { return day }
+            guard let bells = schedule(key) else { continue }
             // "Period 5 Final" on a finals day is still Period 5 meeting.
             let meets = bells.periods.contains { p in
                 let name = p.name.hasSuffix(" Final") ? String(p.name.dropLast(" Final".count)) : p.name

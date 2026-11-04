@@ -20,7 +20,7 @@ No network, no UI, no clock: every test builds its own dates with
 `makeDate(...)` (Pacific time) and its own events and schedules from
 `TestHelpers.swift`.
 
-**Status (Oct 2026, version 1.2.1): 118 tests, all pass** (Debug
+**Status (Nov 2026, version 1.2.2): 139 tests, all pass** (Debug
 configuration).
 
 ---
@@ -38,6 +38,7 @@ configuration).
 | `PeriodConfigTests` | 9 | Display names, defaults for periods 0–8 |
 | `ColorPaletteTests` | 6 | Ten colors, valid hex, index clamping |
 | `DateHelperTests` | 7 | Homework due dates: tomorrow, next Monday from every weekday |
+| `ScheduleTrustTests` | 11 | Read, never guess: the validator against declared periods, type sets and sanity; the resolver never invents a schedule, ignores mentions and holidays, needs only one readable posting; the unreadable day state; and a whole year of the real feed (`Fixtures/calendar-2026-11-04.ics`, contacts removed): 44 days trusted, 15 unreadable |
 | `ScheduleEngineTests` (next meeting) | 3 | "Next class": block days skipped by odd/even, Friday past the weekend and a Monday holiday, finals count, nil over a break |
 | `SchoolEventTests` | 4 | Day keys, bell-schedule detection |
 | `BellReporterTests` | 4 | The bell minutes sent to the Worker: starts and ends, deduplicated and sorted; the last end included; an empty day; minutes in Pacific time, not the phone's zone |
@@ -74,7 +75,7 @@ configuration).
 `Worker Tests/worker.test.mjs` runs the real `APNS Worker.json` against a
 fake KV (which counts every operation), a fake `fetch` (so Apple's answers can
 be scripted) and a fake clock (any Pacific time, weekday or DST change):
-32 tests, all passing. They cover bell storage and merging, the broadcast
+34 tests, all passing. They cover bell storage and merging, the broadcast
 cycle and its catch-up and end rules, `/health`, `/status.json`, the dashboard
 page (self-contained, safe with hostile report text), sign-in and the two
 separate keys, the retired `/register`, and a whole school day's KV totals
@@ -98,7 +99,6 @@ that exists only in code today.
 | `SchoolEvent.isHoliday` | "Christmas Wreaths – 1st Collection" (Student Activities) is not a holiday; "Thanksgiving Break" (Schedules) is | Oct 15: a non-schedule event made a school day a holiday and looped the Live Activity |
 | Live Activity timeline | `transitionDates` includes the last end; at 1:48 PM with only Period 6 (13:30–15:00) left, `resolveSlot` is not pre-school | Oct 15: "school starts 1:30 PM" mid-class. Needs the helpers moved out of the widget file into a testable shared file |
 | `BellScheduleParser` formats | One-row-per-line ("8:00 — 8:40 ..... First Period"), finals tables filling several days | Oct 2 rally day parsed wrong before the line format existed |
-| Floor rules | A Professional Dress day with no posted times gets the regular schedule; a picture-posted day is marked as floor-sourced | Picture days must be overridable by OCR |
 | `CalendarStore.schoolDay(on:)` | Start/end for a normal day, a late start, a holiday (nil), a Pathways day for a junior (nil) | Shortcuts automations depend on it |
 | `SchoolEvent` titles | `timeFromTitle` ("Football vs. X 7 PM"), `isHomeGame`, `sport` | Home game reminders and "all day" game times |
 | `AppIconService` | `activeHoliday` on Oct 31 (Halloween), Nov 1 (Thanksgiving), Nov 29 2026 (last Thanksgiving day), Nov 30 (none), Jan 6 2027 (Christmas, from the previous year's window), Jan 7 (none) | Date windows are easy to get off by one |

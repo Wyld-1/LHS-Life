@@ -169,6 +169,9 @@ final class CalendarStore {
     // MARK: - State
     private(set) var events: [SchoolEvent] = []
     private(set) var bellSchedules: [String: BellSchedule] = [:]
+    /// School days whose posted schedule couldn't be read — shown as such,
+    /// with a link to the La Salle calendar, and reported. See ScheduleResolver.
+    private(set) var unreadableSchedules: [String: ScheduleProblem] = [:]
     private(set) var isLoading: Bool = false
     private(set) var lastFetched: Date? = nil
     private(set) var error: AppError? = nil
@@ -177,6 +180,7 @@ final class CalendarStore {
     private var cachedTodayKey: String = ""
     private var cachedTodayIsHoliday: Bool = false
     private var cachedTodayIsPathways: Bool = false
+    private var cachedTodayIsUnreadable: Bool = false
 
     // MARK: - Dependencies
     private let iCalService: ICalService
@@ -228,6 +232,7 @@ final class CalendarStore {
             // Before notifications, because a day whose times come from a
             // picture still needs its reminders fired against the real bells.
             await applyImageSchedules(in: fetched)
+            reportUnreadableSchedules()
             lastFetched = Date()
             LHSLogger.ical.notice("Calendar refreshed — \(fetched.count) events")
             await scheduleNotifications(for: fetched)
@@ -293,31 +298,31 @@ final class CalendarStore {
         await NotificationService.scheduleClassOrientationNotification(events: fetched, settings: settings)
     }
 
-    /// Installs schedules for days whose times were posted as a PICTURE.
+    /// Reads the schedules that were posted as a PICTURE.
     ///
-    /// Runs after applyEvents because it needs the floor rules to have already
-    /// had their say: a day like the Liturgy schedule has no parseable table,
-    /// so the Professional Dress floor will have quietly filled in a REGULAR
-    /// schedule. Reading the picture replaces that guess with the real bells.
-    /// See ScheduleImageParser for why this reads an image at all.
-    ///
-    /// Only floor-sourced days are overridden. A real posted table always
-    /// wins — it is authoritative and free, where this costs a download and
-    /// an OCR pass.
+    /// Runs after applyEvents, for the days it couldn't read from text, and
+    /// only those: a posted table is authoritative and free, where this costs
+    /// a download and an OCR pass. A reading is checked like any other parse
+    /// (ScheduleValidator); one that fails leaves the day unreadable. See
+    /// ScheduleImageParser for why this reads an image at all.
     private func applyImageSchedules(in fetched: [SchoolEvent]) async {
-        for event in fetched where event.hasBellSchedule {
+        for event in fetched where event.hasBellSchedule && unreadableSchedules[event.dayKey] != nil {
             let dayKey = event.dayKey
-            // Parsed from a real table already — leave it alone.
-            if let existing = bellSchedules[dayKey], !Self.isFloorSchedule(existing) { continue }
             guard let url = ScheduleImageParser.imageURL(inHTML: event.htmlDescription) else { continue }
             guard let periods = await ScheduleImageParser.periods(at: url, eventID: event.id),
                   !periods.isEmpty else {
                 LHSLogger.parser.error("Schedule image for \(dayKey, privacy: .public) could not be read")
-                IssueReporter.report(.scheduleImage, detail: "\(dayKey): \(event.title)", subject: dayKey)
                 continue
             }
-
-            bellSchedules[dayKey] = Self.imageSchedule(for: event, periods: periods)
+            let schedule = ScheduleResolver.imageSchedule(for: event, periods: periods)
+            if let reason = ScheduleValidator.problem(with: schedule, postedText: event.description) {
+                LHSLogger.parser.error("Schedule image for \(dayKey, privacy: .public) read badly: \(reason, privacy: .public)")
+                unreadableSchedules[dayKey] = ScheduleProblem(dayKey: dayKey, title: event.title,
+                                                              reason: "picture read badly: \(reason)")
+                continue
+            }
+            bellSchedules[dayKey] = schedule
+            unreadableSchedules[dayKey] = nil
             LHSLogger.parser.notice(
                 "Schedule for \(dayKey, privacy: .public) read from image — \(periods.count) periods"
             )
@@ -326,21 +331,16 @@ final class CalendarStore {
         SharedStore.write(events: events, bellSchedules: bellSchedules)
     }
 
-    /// True for the stand-in schedules the floor rules invent when a day has
-    /// no parseable table. These are guesses, and a schedule read from the
-    /// day's picture is always better than a guess.
-    private static func isFloorSchedule(_ schedule: BellSchedule) -> Bool {
-        schedule.sourceEventID == "floor" || schedule.sourceEventID == "serve-week-floor"
-    }
-
-    private static func imageSchedule(for event: SchoolEvent, periods: [Period]) -> BellSchedule {
-        BellSchedule(
-            id: "\(event.id)-image",
-            date: event.startDate,
-            scheduleType: BellScheduleDetector.scheduleType(fromTitle: event.title),
-            periods: periods,
-            sourceEventID: event.id
-        )
+    /// Tells the server about every unreadable day from today on, so the
+    /// dashboard shows them — upcoming ones included, while there's still
+    /// time to fix the posting. IssueReporter sends each day at most once a
+    /// day per phone, and the server keeps one record per day, not per phone.
+    private func reportUnreadableSchedules(now: Date = Date()) {
+        let today = DateFormatter.isoDay.string(from: now)
+        for problem in unreadableSchedules.values where problem.dayKey >= today {
+            LHSLogger.parser.error("Unreadable schedule \(problem.dayKey, privacy: .public): \(problem.reportDetail, privacy: .public)")
+            IssueReporter.report(.scheduleUnreadable, detail: problem.reportDetail, subject: problem.dayKey)
+        }
     }
 
     /// Every trace of the calendar this device has loaded: memory, the disk
@@ -353,6 +353,7 @@ final class CalendarStore {
     func clearAll() {
         events = []
         bellSchedules = [:]
+        unreadableSchedules = [:]
         lastFetched = nil
         error = nil
         cachedTodayKey = ""
@@ -376,9 +377,19 @@ final class CalendarStore {
     func nextMeeting(of period: Int, after date: Date = Date()) -> Date? {
         ScheduleEngine.nextMeeting(
             of: period, after: date,
-            isSchoolDay: { schoolDay(on: $0) != nil },
-            schedule: { bellSchedules[$0] }
+            isSchoolDay: { schoolDay(on: $0) != nil || isUnreadable(on: $0) },
+            schedule: { bellSchedules[$0] },
+            isUnreadable: { unreadableSchedules[$0] != nil }
         )
+    }
+
+    /// A school day whose schedule couldn't be read, and isn't this
+    /// student's day off for another reason.
+    func isUnreadable(on date: Date) -> Bool {
+        let dayKey = DateFormatter.isoDay.string(from: date)
+        guard unreadableSchedules[dayKey] != nil else { return false }
+        if events.contains(where: { $0.dayKey == dayKey && $0.isHoliday }) { return false }
+        return !PathwaysService.isPathwaysDay(on: dayKey, events: events, graduationYear: settings.graduationYear)
     }
 
     func schoolDay(on date: Date) -> (start: Date, end: Date, scheduleName: String)? {
@@ -420,6 +431,7 @@ final class CalendarStore {
             periods: FinalExamParser.regularPeriods(for: date, sourceID: "debug"),
             sourceEventID: "debug"
         )
+        unreadableSchedules[dayKey] = nil
         cachedTodayKey = ""  // force todayState to recompute against the new schedule
     }
 
@@ -430,6 +442,7 @@ final class CalendarStore {
             cachedTodayIsPathways = PathwaysService.isPathwaysDay(
                 on: dayKey, events: events, graduationYear: settings.graduationYear
             )
+            cachedTodayIsUnreadable = unreadableSchedules[dayKey] != nil
             cachedTodayKey = dayKey
         }
         let scheduleForDay = bellSchedules[dayKey]
@@ -438,7 +451,8 @@ final class CalendarStore {
             schedule: scheduleForDay,
             settings: settings,
             isPathwaysDay: cachedTodayIsPathways,
-            isHoliday: cachedTodayIsHoliday
+            isHoliday: cachedTodayIsHoliday,
+            isUnreadable: cachedTodayIsUnreadable
         )
     }
 
@@ -449,154 +463,20 @@ final class CalendarStore {
         // tap-to-detail and the notification both resolve to the same event.
         let personalized = ClassOrientationService.personalize(events: fetched, graduationYear: settings.graduationYear)
         events = personalized.sorted { $0.startDate < $1.startDate }
-        var schedules: [String: BellSchedule] = [:]
-
-        for event in events where event.hasBellSchedule {
-            let parsed = bellParser.parse(from: event, graduationYear: settings.graduationYear)
-            for schedule in parsed {
-                if let existing = schedules[schedule.dayKey] {
-                    // High-priority schedules (finals, seniorPresentation) are never
-                    // overwritten by lower-priority ones. Pro Dress Day embeds a regular
-                    // schedule table in its description and would otherwise clobber these.
-                    let existingIsProtected = existing.scheduleType == .finals
-                        || existing.scheduleType == .seniorPresentation
-                    let incomingIsHigher = schedule.scheduleType == .finals
-                        || schedule.scheduleType == .seniorPresentation
-                    if existingIsProtected && !incomingIsHigher { continue }
-                }
-                schedules[schedule.dayKey] = schedule
+        // Read, never guess — see ScheduleResolver. Pictures already read on
+        // an earlier run are used straight from their cache, so the first
+        // frame of a launch is right; applyImageSchedules reads new ones.
+        let resolved = ScheduleResolver.resolve(
+            events: events,
+            graduationYear: settings.graduationYear,
+            parser: bellParser,
+            cachedImagePeriods: { event in
+                ScheduleImageParser.imageURL(inHTML: event.htmlDescription)
+                    .flatMap { ScheduleImageParser.cachedPeriods(at: $0, eventID: event.id) }
             }
-        }
-        // Post-processing: bare schedule-marker floor rule. Runs BEFORE the
-        // Pro Dress floor rule below on purpose — a day can have both a Pro
-        // Dress event AND a specific schedule marker (e.g. "Odd Block
-        // Schedule", or the Mass of the Holy Spirit day, which is itself both
-        // Pro Dress and an early-dismissal schedule day). The specific,
-        // title-matched schedule should always win over Pro Dress's generic
-        // "just assume Regular" fallback, not get overwritten by it.
-        //
-        // LaSalle's real feed confirms routine days carry a CATEGORIES:Schedules
-        // marker event with NO description at all — only special days (Late
-        // Start, Early Release, etc. that need explanation) get a real time
-        // table. Without this, hasBellSchedule correctly detects the day as a
-        // schedule day but BellScheduleParser has nothing to parse, so the day
-        // silently gets zero periods. Tries the three standard schedule types
-        // in order, most-specific title match first — each guards against the
-        // others' keywords so a genuinely different/special variant (anything
-        // with "liturgy", or Regular Liturgy specifically) still falls through
-        // to needing a real table rather than getting a guessed-wrong synthetic one.
-        for event in fetched where event.hasBellSchedule {
-            let dayKey = event.dayKey
-            guard schedules[dayKey] == nil else { continue }
-            let t = event.title.lowercased()
-            guard !t.contains("liturgy") else { continue }
-
-            let periods: [Period]?
-            let scheduleType: ScheduleType?
-            if t.contains("odd") && t.contains("block") {
-                periods = FinalExamParser.oddBlockPeriods(for: event.startDate, sourceID: "floor")
-                scheduleType = .oddBlock
-            } else if t.contains("even") && t.contains("block") {
-                periods = FinalExamParser.evenBlockPeriods(for: event.startDate, sourceID: "floor")
-                scheduleType = .evenBlock
-            } else if t.contains("regular") && !t.contains("block") && !t.contains("early") && !t.contains("late") {
-                periods = FinalExamParser.regularPeriods(for: event.startDate, sourceID: "floor")
-                scheduleType = .regular
-            } else {
-                periods = nil
-                scheduleType = nil
-            }
-            guard let periods, let scheduleType else { continue }
-
-            let isPathways = PathwaysService.isPathwaysDay(
-                on: dayKey, events: fetched, graduationYear: settings.graduationYear
-            )
-            guard !isPathways else { continue }
-            schedules[dayKey] = BellSchedule(
-                id: "\(scheduleType.rawValue)-floor-\(dayKey)",
-                date: event.startDate,
-                scheduleType: scheduleType,
-                periods: periods,
-                sourceEventID: "floor"
-            )
-        }
-
-        // Post-processing: Pro Dress floor rule.
-        // If a day has a Professional Dress event but still no schedule after
-        // everything above (real parsing, and the specific-marker floor rule
-        // just above), school is in session — apply a regular schedule as the
-        // absolute last-resort floor. Exception: Pathways Day students have
-        // no regular schedule.
-        let proDressDays = fetched
-            .filter { $0.isProfessionalDress }
-            .map { DateFormatter.isoDay.string(from: $0.startDate) }
-        for dayKey in proDressDays where schedules[dayKey] == nil {
-            let isPathways = PathwaysService.isPathwaysDay(
-                on: dayKey, events: fetched, graduationYear: settings.graduationYear
-            )
-            guard !isPathways else { continue }
-            let date = fetched
-                .first { DateFormatter.isoDay.string(from: $0.startDate) == dayKey }
-                .map { $0.startDate } ?? Date()
-            schedules[dayKey] = BellSchedule(
-                id: "regular-\(dayKey)",
-                date: date,
-                scheduleType: .regular,
-                periods: FinalExamParser.regularPeriods(for: date, sourceID: "floor"),
-                sourceEventID: "floor"
-            )
-        }
-
-        // Days whose times were posted as a picture, using the reading saved
-        // from a previous run. Synchronous and network-free, so the very
-        // first frame of a launch is already right; applyImageSchedules only
-        // has to do real work the first time a device sees a given picture.
-        //
-        // Without this, launch showed the Pro Dress floor's REGULAR schedule
-        // for the ~12 seconds the fetch and OCR took — and the Live Activity,
-        // started the moment the app became active, captured that wrong
-        // schedule for the rest of the day. That is exactly what happened on
-        // the Sep 21 Liturgy day.
-        for event in fetched where event.hasBellSchedule {
-            let dayKey = event.dayKey
-            if let existing = schedules[dayKey], !Self.isFloorSchedule(existing) { continue }
-            guard let url = ScheduleImageParser.imageURL(inHTML: event.htmlDescription),
-                  let periods = ScheduleImageParser.cachedPeriods(at: url, eventID: event.id),
-                  !periods.isEmpty else { continue }
-            schedules[dayKey] = Self.imageSchedule(for: event, periods: periods)
-        }
-
-        // Serve-a-thon replaces this student's day outright — last, so it
-        // overrides every rule above, including the floor rules that would
-        // otherwise leave them looking at a regular schedule they aren't
-        // attending. Only this student's grade is affected; every other
-        // grade keeps whatever the feed says. See ServeAThonService.
-        let myServeDays = ServeAThonService.serveDayKeys(
-            events: events, graduationYear: settings.graduationYear
         )
-        for dayKey in myServeDays {
-            let date = events.first { $0.dayKey == dayKey }?.startDate
-                ?? DateFormatter.isoDay.date(from: dayKey)
-            guard let date else { continue }
-            schedules[dayKey] = ServeAThonService.schedule(on: date, dayKey: dayKey)
-        }
-
-        // Everyone NOT serving that day is in class as usual — including the
-        // days the feed forgot to mark. Serve-a-thon week is exactly when
-        // those markers go missing (2026-27 posts none for the soph or junior
-        // days), which otherwise leaves three quarters of the school looking
-        // at a blank day.
-        for dayKey in ServeAThonService.allSeriesDayKeys(in: events)
-        where schedules[dayKey] == nil && !myServeDays.contains(dayKey) {
-            guard let date = DateFormatter.isoDay.date(from: dayKey) else { continue }
-            schedules[dayKey] = BellSchedule(
-                id: "regular-serve-week-\(dayKey)",
-                date: date,
-                scheduleType: .regular,
-                periods: FinalExamParser.regularPeriods(for: date, sourceID: "serve-week-floor"),
-                sourceEventID: "serve-week-floor"
-            )
-        }
+        let schedules = resolved.schedules
+        unreadableSchedules = resolved.unreadable
 
         bellSchedules = schedules
         cachedTodayKey = ""
