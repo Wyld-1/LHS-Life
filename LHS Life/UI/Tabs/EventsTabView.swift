@@ -433,7 +433,7 @@ private struct NoSchoolDayView: View {
 
     var body: some View {
         VStack(spacing: LS.sm) {
-            Image(systemName: "sun.max")
+            Image(systemName: "book.closed")
                 .font(.system(size: 40, weight: .medium))
                 .foregroundStyle(Color.lsTertiary)
             Text(isToday ? "No school today" : "No school")
