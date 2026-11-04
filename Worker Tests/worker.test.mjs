@@ -445,11 +445,57 @@ await test("/status is a self-contained HTML dashboard; phone text can't break o
   assert.ok(!/<link[^>]+href="https?:/i.test(html), "no external stylesheet or font");
   const hosts = [...new Set([...html.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map(m => m[1]))].sort();
   // www.w3.org is the SVG namespace in the favicon: an identifier, never fetched.
-  assert.deepEqual(hosts, ["icloud.developer.apple.com", "www.w3.org"], "only a link to Apple's console");
+  // The other two are links a person can follow, not loads.
+  assert.deepEqual(hosts, ["icloud.developer.apple.com", "www.lasalleyakima.org", "www.w3.org"], "only links");
   assert.ok(!/legacyCard|Older versions/.test(html), "no per-phone section");
   assert.equal((await req(env, "GET", "/status", { auth: null })).status, 401);
   const basic = await worker.fetch(new Request("https://w.example/status", { headers: { authorization: "Basic " + btoa("x:" + SECRET) } }), env);
   assert.equal(basic.status, 200);
+});
+
+await test("unreadable schedules: one record per day school-wide, however many phones report", async () => {
+  setClock(2026, 11, 4, 9, 0);
+  const env = makeEnv();
+  const report = (deviceId, subject, detail) => req(env, "POST", "/report", { body: {
+    deviceId, kind: "schedule_unreadable", subject, detail, appVersion: "1.2.2 (1)", osVersion: "27.1" } });
+  env.TOKENS.resetOps();
+  for (let i = 0; i < 50; i++) {
+    assert.equal((await report("phone-" + i, "2026-12-16", "no bell times in the posting — Final Exams")).status, 200);
+    assert.equal((await report("phone-" + i, "2027-01-19", "no bell times in the posting — Regular Schedule - 1st Day of Second Semester")).status, 200);
+  }
+  assert.equal(env.TOKENS.ops.put, 2, "one write per unreadable day, not per phone");
+  assert.ok([...env.TOKENS.data.keys()].every(k => !k.includes("phone-")), "no device IDs stored for these");
+  // Other kinds are still counted per phone.
+  await req(env, "POST", "/report", { body: { deviceId: "a", kind: "web_load", subject: "schoology" } });
+  await req(env, "POST", "/report", { body: { deviceId: "b", kind: "web_load", subject: "schoology" } });
+  assert.equal(env.TOKENS.ops.put, 4);
+});
+
+await test("dashboard warnings: unreadable days from today on, while phones still report them", async () => {
+  setClock(2026, 10, 30, 9, 0);
+  const env = makeEnv();
+  const report = (subject, detail) => req(env, "POST", "/report", { body: {
+    deviceId: "p", kind: "schedule_unreadable", subject, detail } });
+  await report("2026-11-02", "posted periods 1–7, found 0, 3, 5 — Liturgy with Professional Dress");
+  setClock(2026, 11, 1, 18, 0);    // Sunday evening: still reported, and a later one fixed meanwhile
+  await report("2026-11-02", "posted periods 1–7, found 0, 3, 5 — Liturgy with Professional Dress");
+  await report("2026-12-16", "no bell times in the posting — Final Exams");
+  await report("2026-10-30", "a past day is never a warning");
+  setClock(2026, 11, 2, 7, 0);
+  let w = (await req(env, "GET", "/status.json")).data.issues.scheduleWarnings;
+  assert.deepEqual(w.map(x => x.day), ["2026-11-02", "2026-12-16"]);
+  assert.match(w[0].detail, /found 0, 3, 5/);
+  // Fixed at the source: phones stop reporting, and after 48 hours it's gone.
+  setClock(2026, 11, 4, 9, 0);
+  w = (await req(env, "GET", "/status.json")).data.issues.scheduleWarnings;
+  assert.deepEqual(w.map(x => x.day), [], "the Nov 2 report aged out; Dec 16 was last seen over 48 hours ago");
+  // The page leads with them.
+  setClock(2026, 11, 2, 7, 0);
+  await report("2026-11-02", "posted periods 1–7, found 0, 3, 5 — Liturgy with Professional Dress");
+  const html = await (await worker.fetch(new Request("https://w.example/status", { headers: { authorization: `Bearer ${SECRET}` } }), env)).text();
+  assert.match(html, /function scheduleWarnings\(\)/);
+  const data = JSON.parse(html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(data.issues.scheduleWarnings[0].day, "2026-11-02");
 });
 
 await test("/status.json issues: the whole week with every report", async () => {

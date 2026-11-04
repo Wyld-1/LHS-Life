@@ -1194,6 +1194,8 @@ button:disabled{opacity:.6;cursor:default}
 .xlabels{display:flex;gap:8px;padding:5px 4px 0;font-size:11px;color:var(--muted)}
 .xlabels span{flex:1;text-align:center;white-space:nowrap;overflow:hidden;min-width:0}
 .issue{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
+.warnlist{margin:8px 0;padding-left:18px;font-size:14px;overflow-wrap:anywhere}
+.warnlist li{margin:3px 0}
 .issue .line{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
 .issue .count{font-weight:650;white-space:nowrap}
 .issue .meta{font-size:12px;color:var(--muted);margin-top:2px}
@@ -1249,8 +1251,10 @@ footer{font-size:12px;color:var(--muted);margin-top:8px}
     live_activity_start: "Live Activity",
     registration: "Server",
     web_load: "School website",
-    over_capacity: "Server full (old versions)"
+    over_capacity: "Server full (old versions)",
+    schedule_unreadable: "Schedule unreadable"
   };
+  var SCHOOL_CALENDAR = "https://www.lasalleyakima.org/events";
   var PALETTE = ["var(--accent)", "var(--gold)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--warn)"];   // brand first
 
   // ── Small helpers ─────────────────────────────────────────────────────────
@@ -1391,6 +1395,27 @@ footer{font-size:12px;color:var(--muted);margin-top:8px}
     if (data.day !== data.today) detail += " (That's today. Below is " + dayName(data.day) + ".)";
     return el("div", { class: "banner " + kind, role: "status" }, [
       el("div", null, [el("b", { text: title }), el("span", { class: "muted", text: detail.charAt(0).toUpperCase() + detail.slice(1) })])
+    ]);
+  }
+
+  // School days the app can't read the bell schedule for, today onward. Led
+  // with because each one is a day students see "couldn't read" instead of
+  // their classes — fixable at the source, in the La Salle calendar.
+  function scheduleWarnings() {
+    var list = (data.issues && data.issues.scheduleWarnings) || [];
+    if (!list.length) return null;
+    var today = list[0].day === data.today;
+    var title = today ? "Today's bell schedule can't be read"
+      : (list.length === 1 ? "A bell schedule can't be read" : list.length + " bell schedules can't be read");
+    return el("div", { class: "banner bad", role: "alert" }, [
+      el("div", { style: "min-width:0" }, [
+        el("b", { text: title }),
+        el("span", { class: "muted", text: "Students see \u201ccouldn\u2019t read\u201d and a link to the La Salle calendar on these days, and no Live Activity. Fix the posting and the warning clears." }),
+        el("ul", { class: "warnlist" }, list.map(function (w) {
+          return el("li", null, [el("b", { text: dayName(w.day) + (w.day === data.today ? " (today)" : "") }), " \u2014 " + (w.detail || "")]);
+        })),
+        el("a", { href: SCHOOL_CALENDAR, target: "_blank", rel: "noopener", text: "Open the La Salle calendar" })
+      ])
     ]);
   }
 
@@ -1569,7 +1594,7 @@ footer{font-size:12px;color:var(--muted);margin-top:8px}
       return el("div", { class: "issue" }, [
         el("div", { class: "line" }, [
           el("div", null, [el("span", { class: "badge", text: kindName(g.kind) }), el("span", { text: g.subject || "—" })]),
-          el("span", { class: "count", text: plural(g.deviceCount, "phone") })
+          el("span", { class: "count", text: g.kind === "schedule_unreadable" ? "school-wide" : plural(g.deviceCount, "phone") })
         ]),
         el("div", { class: "meta", text: dayName(g.day) + " · first " + whenOf(g.firstSeen) + " · last " + whenOf(g.lastSeen) + (g.appVersions.length ? " · app " + g.appVersions.join(", ") : "") }),
         g.example ? el("div", { class: "example", text: g.example }) : null,
@@ -1611,7 +1636,7 @@ footer{font-size:12px;color:var(--muted);margin-top:8px}
   function render() {
     var app = document.getElementById("app");
     app.textContent = "";
-    [header(), banner(), passwordNotice(), kpis(), bellsCard(), sendsCard(), issuesCard(), toolsCard(), footer()]
+    [header(), banner(), scheduleWarnings(), passwordNotice(), kpis(), bellsCard(), sendsCard(), issuesCard(), toolsCard(), footer()]
       .forEach(function (n) { if (n) app.appendChild(n); });
   }
 
@@ -1698,6 +1723,13 @@ function explainAPNs(status, body) {
 /** How long a reported problem stays visible on /status. */
 const ISSUE_TTL_SECONDS = 7 * 24 * 60 * 60;
 
+/**
+ * The kind the app reports for a school day whose posted bell schedule it
+ * couldn't read (ScheduleResolver in the app). Subject is the day, and
+ * upcoming days are reported too, so /status can warn before the day comes.
+ */
+const SCHEDULE_UNREADABLE = "schedule_unreadable";
+
 /** Keeps a value safe to paste into a KV key and short enough to stay cheap. */
 function issueSafe(value, maxLength) {
   return String(value ?? "")
@@ -1720,13 +1752,20 @@ async function handleReport(request, env) {
   }
 
   const day = new Date().toISOString().slice(0, 10);
+  // A schedule the app can't read is a problem with the posting, not with
+  // anyone's phone, and every phone reports every unreadable day it can see —
+  // upcoming ones too — once a day. One record per day school-wide, written
+  // only if it isn't there yet: a handful of KV writes a day, where one per
+  // phone would be thousands, far past the free plan's 1,000.
+  const schoolWide = kind === SCHEDULE_UNREADABLE;
   const key = [
     "issue",
     day,
     issueSafe(kind, 40),
     issueSafe(subject, 40),
-    issueSafe(deviceId, 40),
+    schoolWide ? "school" : issueSafe(deviceId, 40),
   ].join(":");
+  if (schoolWide && await env.TOKENS.get(key) !== null) return json({ status: "recorded" }, 200);
 
   // Empty value, everything in metadata: list() returns metadata, so /status
   // never has to read the records back one at a time. Metadata is capped at
@@ -1828,6 +1867,7 @@ async function readIssues(env) {
 
   return {
     today,
+    scheduleWarnings: scheduleWarnings(sorted),
     // Named so the page answers "is anything wrong RIGHT NOW" before anyone
     // has to interpret a list.
     devicesReportingToday: todayGroups.reduce((n, g) => n + g.deviceCount, 0),
@@ -1835,6 +1875,27 @@ async function readIssues(env) {
     truncated: listing.list_complete === false,
     groups: sorted.map(g => ({ ...g, appVersions: [...g.appVersions] })),
   };
+}
+
+/**
+ * School days whose bell schedule the app can't read, today onward, one per
+ * day — what the dashboard leads with. A day counts while phones are still
+ * reporting it (in the last 48 hours); once its posting is fixed, phones stop
+ * and it drops off on its own. Days are Pacific, as the app reports them.
+ */
+function scheduleWarnings(groups) {
+  const todayPT = nowInPT().iso;
+  const cutoff = new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString();
+  const byDay = new Map();
+  for (const g of groups) {
+    if (g.kind !== SCHEDULE_UNREADABLE) continue;
+    const day = String(g.subject ?? "");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < todayPT) continue;
+    if (!g.lastSeen || g.lastSeen < cutoff) continue;
+    const seen = byDay.get(day);
+    if (!seen || g.lastSeen > seen.lastSeen) byDay.set(day, { day, detail: g.example, lastSeen: g.lastSeen });
+  }
+  return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
 }
 
 function json(obj, status) {
