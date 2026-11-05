@@ -24,26 +24,8 @@ struct PrivacyPolicyView: View {
     private let blocks: [PolicyBlock] = PolicyDocument.load()
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("Privacy")
-                    .font(.lsTitle)
-                    .foregroundStyle(Color.lsPrimary)
-                Spacer()
-                Button("Done") {
-                    dismiss()
-                }
-                .font(.lsHeadline)
-                .foregroundStyle(Color.lsBlue)
-            }
-            .padding(.horizontal, LS.md)
-            .padding(.top, LS.lg)
-            .padding(.bottom, LS.md)
-
-            Rectangle()
-                .fill(Color.lsTertiary.opacity(LSDivider.sectionOpacity))
-                .frame(height: LSDivider.thickness)
-
+        // Native title bar and Done, like Settings and the contacts sheet.
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: LS.md) {
                     ForEach(blocks) { block in
@@ -52,11 +34,18 @@ struct PrivacyPolicyView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, LS.md)
-                .padding(.top, LS.md)
                 .padding(.bottom, LS.xxl)
             }
+            .background(Color.lsSurface)
+            .navigationTitle("Privacy")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
         }
-        .background(Color.lsSurface)
+        .tint(Color.lsBlue)
     }
 
     @ViewBuilder

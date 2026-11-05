@@ -34,10 +34,6 @@ extension Color {
     static let lsRose           = Color(light: "#B8368A", dark: "#F472B6")  // Visual & Performing Arts
     static let lsTeal           = Color(light: "#0E8C7A", dark: "#2DD4BF")  // Counseling/Guidance
 
-    // Header gradient stops
-    static let lsHeaderTop      = Color(light: "#FAFBFC", dark: "#0D1220")
-    static let lsHeaderBottom   = Color(light: "#F2F3F7", dark: "#0A0C10")
-
     // MARK: Palette color → SwiftUI Color
     // NOTE: period/subject colors (ColorPalette) are a separate, user-chosen
     // palette (the color-picker grid in Settings) — not part of the light/
@@ -98,10 +94,6 @@ extension Font {
     static let lsBody        = Font.system(size: 15, weight: .regular, design: .rounded)
     static let lsCaption     = Font.system(size: 12, weight: .medium,  design: .rounded)
     static let lsLabel       = Font.system(size: 11, weight: .semibold, design: .rounded)
-
-    // Monospaced for times
-    static let lsTime        = Font.system(size: 15, weight: .semibold, design: .monospaced)
-    static let lsTimeLarge   = Font.system(size: 28, weight: .bold,    design: .monospaced)
 }
 
 // MARK: - Spacing
@@ -117,11 +109,7 @@ enum LS {
     // Corner radii
     static let radiusSm:  CGFloat = 8
     static let radiusMd:  CGFloat = 14
-    static let radiusLg:  CGFloat = 20
     static let radiusXl:  CGFloat = 28
-
-    // Header height (includes safe area padding)
-    static let headerHeight: CGFloat = 88
 
     // Universal top inset — distance from screen top to where content begins.
     static let contentTopInset: CGFloat = 110
@@ -155,11 +143,7 @@ enum LS {
     // Card surface treatment. The hairline is what stops a card from
     // dissolving into the canvas when the fill difference is only a few
     // percent — it's doing more work here than the shadow is.
-    //
-    // NOTE: currently unused. LSCard's border was removed in favour of
-    // section rules (see LSDivider); these are kept because HomeworkPopup
-    // still hardcodes the same 0.08 / 0.5 values inline and should adopt
-    // them rather than have them deleted twice.
+    // HomeworkPopup's card border uses these.
     static let hairlineOpacity: Double  = 0.08
     static let hairlineWidth:   CGFloat = 0.5
 
@@ -197,26 +181,6 @@ extension Animation {
 }
 
 // MARK: - View Modifiers
-
-struct LSCard: ViewModifier {
-    var elevated: Bool = false
-    func body(content: Content) -> some View {
-        content
-            .background {
-                // Vertical gradient rather than a flat fill. The delta is
-                // small on purpose — enough to imply a light source above,
-                // not enough to read as a gradient.
-                LinearGradient(
-                    colors: elevated
-                        ? [Color.lsSurfaceRaised, Color.lsSurface]
-                        : [Color.lsSurface, Color.lsSurface.opacity(0.92)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-            .clipShape(RoundedRectangle(cornerRadius: LS.radiusMd, style: .continuous))
-    }
-}
 
 /// Chromatic drop shadow tinted by the content's own color.
 struct LSTintShadow: ViewModifier {
@@ -302,71 +266,6 @@ struct LSRecessedCircle: ViewModifier {
     }
 }
 
-// MARK: - Section chrome
-//
-// Shared by every sectioned surface (SettingsSheetView, PhoneContactsSheet,
-// and anything added later). These lived duplicated in both sheets, which is
-// exactly how two surfaces drift apart — one source of truth instead.
-
-enum LSDivider {
-    /// Rule separating whole SECTIONS. Deliberately brighter than `row`.
-    static let sectionOpacity: Double = 0.40
-    /// Hairline separating rows WITHIN one card.
-    static let rowOpacity: Double = 0.15
-    static let thickness: CGFloat = 0.5
-}
-
-/// Hairline between rows inside a card.
-///
-/// A Rectangle rather than `Divider()`: Divider draws its own separator in a
-/// system color, and `.background(_:)` only tints the space BEHIND that line
-/// — so the old `Divider().background(lsTertiary.opacity(0.3))` idiom was
-/// rendering the system separator at full strength no matter what opacity it
-/// was handed. This actually controls the line.
-struct LSRowDivider: View {
-    var body: some View {
-        Rectangle()
-            .fill(Color.lsTertiary.opacity(LSDivider.rowOpacity))
-            .frame(height: LSDivider.thickness)
-    }
-}
-
-/// Full-bleed rule marking a section break.
-///
-/// `inset` is the horizontal padding of the container this sits inside; it's
-/// cancelled with negative padding so the rule runs bezel to bezel while the
-/// content around it stays inset.
-struct LSSectionDivider: View {
-    var inset: CGFloat = LS.md
-    var body: some View {
-        Rectangle()
-            .fill(Color.lsTertiary.opacity(LSDivider.sectionOpacity))
-            .frame(height: LSDivider.thickness)
-            .padding(.horizontal, -inset)
-    }
-}
-
-/// Section header: letterspaced caps label, then a full-bleed rule closing it
-/// off from the card beneath. The standard sectioned-list header for the app.
-struct LSSectionLabel: View {
-    let text: String
-    var showsDivider: Bool = true
-    var inset: CGFloat = LS.md
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: LS.sm) {
-            Text(text.uppercased())
-                .font(.lsLabel)
-                .foregroundStyle(Color.lsSecondary)
-                .tracking(1)
-                .padding(.leading, LS.xs)
-            if showsDivider {
-                LSSectionDivider(inset: inset)
-            }
-        }
-    }
-}
-
 // MARK: - Toolbar chrome
 
 /// Standard toolbar glyph button. Consolidates the iPhone and iPad bars,
@@ -418,26 +317,7 @@ struct LSSphereRim: ViewModifier {
     }
 }
 
-struct LSPressEffect: ViewModifier {
-    @State private var pressed = false
-    var action: () -> Void
-
-    func body(content: Content) -> some View {
-        content
-            .scaleEffect(pressed ? 0.97 : 1.0)
-            .animation(.lsSnappy, value: pressed)
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { _ in pressed = true }
-                    .onEnded   { _ in pressed = false; action() }
-            )
-    }
-}
-
 extension View {
-    func lsCard(elevated: Bool = false) -> some View {
-        modifier(LSCard(elevated: elevated))
-    }
     /// Drop shadow in the content's own hue — see LSTintShadow.
     func lsTintShadow(_ tint: Color, opacity: Double = LS.tintShadowOpacity) -> some View {
         modifier(LSTintShadow(tint: tint, opacity: opacity))
@@ -464,9 +344,6 @@ extension View {
     /// Raised rim for filled circles — see LSSphereRim.
     func lsSphereRim() -> some View {
         modifier(LSSphereRim())
-    }
-    func lsPressEffect(action: @escaping () -> Void) -> some View {
-        modifier(LSPressEffect(action: action))
     }
     /// Conditionally apply a modifier — avoids ternary type mismatch.
     @ViewBuilder
