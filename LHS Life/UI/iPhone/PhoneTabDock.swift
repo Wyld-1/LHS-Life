@@ -111,13 +111,13 @@ private struct SystemTabDock: View {
                 PowerSchoolTabView(webState: powerschoolState)
                     .phoneToolbar(tab: .powerschool, config: toolbarConfig)
             } label: {
-                Label(AppTab.powerschool.title, image: AppTab.powerschool.iconName)
+                AppTab.powerschool.label
             }
             Tab(value: AppTab.schoology) {
                 SchoologyTabView(webState: schoologyState)
                     .phoneToolbar(tab: .schoology, config: toolbarConfig)
             } label: {
-                Label(AppTab.schoology.title, image: AppTab.schoology.iconName)
+                AppTab.schoology.label
             }
         }
         .tabBarMinimizeBehavior(uiState.viewMode == .day ? .onScrollDown : .never)

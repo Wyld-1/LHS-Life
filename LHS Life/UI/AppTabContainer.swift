@@ -58,6 +58,17 @@ enum AppTab: Int, CaseIterable {
         }
     }
 
+    /// The tab's label, from iconName — an asset or an SF Symbol, whichever
+    /// isCustomAsset says. The iOS 26 tab bar used to build these two labels
+    /// itself, always from an asset, so changing iconName left them blank.
+    @ViewBuilder var label: some View {
+        if isCustomAsset {
+            Label(title, image: iconName)
+        } else {
+            Label(title, systemImage: iconName)
+        }
+    }
+
     var isCustomAsset: Bool {
         switch self {
         case .powerschool, .schoology: return true
