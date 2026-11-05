@@ -191,7 +191,31 @@ struct SettingsSheetView: View {
                         showGradYearAlert = true
                     }
                     Divider()
-                    Button("Not a Student") { setNotAStudent() }
+                    // The four classes in school now, seniors first. A year
+                    // entered by hand outside these still works; it just
+                    // isn't one of the quick picks.
+                    Picker("Class Of", selection: Binding(
+                        get: { settings.graduationYear },
+                        set: { year in
+                            guard year != settings.graduationYear else { return }
+                            settings.setGraduationYear(year)
+                            HapticEngine.shared.tick()
+                        }
+                    )) {
+                        ForEach([12, 11, 10, 9], id: \.self) { grade in
+                            let year = PathwaysService.graduationYear(forGrade: grade)
+                            Text(String(year)).tag(year)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                    Divider()
+                    // A toggle, so it takes the same leading checkmark as the
+                    // years above. Tapping it again while checked does
+                    // nothing: you leave it by picking a year.
+                    Toggle("Not a Student", isOn: Binding(
+                        get: { !settings.isStudent },
+                        set: { on in if on { setNotAStudent() } }
+                    ))
                 } label: {
                     // .tint, not .secondary: the Live Activities picker one
                     // section down renders its value in the tint color, and a
@@ -258,20 +282,10 @@ struct SettingsSheetView: View {
                 .padding(.vertical, LS.sm)
             } header: {
                 Text("App Icon")
-            } footer: {
-                Text(appIconFooter)
             }
+            // No footer: a countdown to when the holiday icons disappear
+            // takes the fun out of them.
         }
-    }
-
-    private var appIconFooter: String {
-        if let (_, window) = AppIconService.activeHoliday() {
-            // The window's end is exclusive; the last day is the day before.
-            let lastDay = window.end.addingTimeInterval(-1)
-            let date = lastDay.formatted(.dateTime.month(.wide).day())
-            return "Available through \(date)."
-        }
-        return "More icons for the next holiday."
     }
 
     // MARK: - Alerts

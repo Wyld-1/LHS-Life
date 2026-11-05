@@ -200,7 +200,8 @@ Settings shows each reminder as a row with its time ("9:00 PM") that opens a
 screen with Remind Me, Time, and Arrives ("Night before" / "Morning of").
 
 ### 3.7 Settings
-In order: My Info (Class Of / Not a Student), My Classes (name, color, on/off
+In order: My Info (a Class Of menu: Enter Year…, the four classes in school,
+seniors first, then Not a Student; the current choice is checked), My Classes (name, color, on/off
 for periods 0–8), App Icon (holiday windows only), Lock Screen (Live
 Activities mode, Preview Live Activities; footer "Pin your live bell schedule
 to your Lock Screen and Dynamic Island", Lock Screen only on iPad), Reminders,
@@ -218,6 +219,8 @@ High School · Yakima".
 - Outside every window the App Icon section hides, unless a holiday icon is
   still on — then it stays so Classic is one tap away. Keeping a holiday icon
   all year is allowed.
+- Never say when a holiday icon stops being offered: no "Available through",
+  no countdown. The App Icon section has no footer.
 
 ### 3.9 Special days
 - **Pathways:** juniors and seniors are off campus; the header says

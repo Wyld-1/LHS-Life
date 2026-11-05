@@ -75,6 +75,12 @@ enum PathwaysService {
     // all summer, months before the new school year technically begins.
     // Confirmed explicitly: grad year 2027 in July 2026 = senior; the same
     // grad year in June 2026 = still junior.
+    /// The class year now in `grade` (9–12): seniors graduate next June.
+    /// The inverse of gradeLevel(graduationYear:on:).
+    static func graduationYear(forGrade grade: Int, on date: Date = Date()) -> Int {
+        classYear(for: date) + 1 + (12 - grade)
+    }
+
     private static func classYear(for date: Date) -> Int {
         let comps = Calendar.current.dateComponents([.year, .month], from: date)
         let year  = comps.year ?? 2025
