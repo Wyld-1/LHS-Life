@@ -4,7 +4,7 @@ _Effective November 2026_
 
 LHS Life is a student-built companion app for La Salle High School in Yakima, WA. It's designed to keep as much as possible on your own device. This policy explains what the app stores, what leaves your device, how long it's kept, and how to delete it.
 
-**The short version:** your school email, grades, assignments, and settings never reach an LHS Life server. The app sends its own server only two things: today's bell times, if you turn Live Activities on, and a short note when something the school can fix is broken. Neither says who you are. There are no ads, no analytics, no tracking, and no third-party SDKs.
+**The short version:** your school email, grades, assignments, and settings never reach an LHS Life server. The app sends its own server just two kinds of messages: today's bell times, if you turn Live Activities on, and a short note when something the school can fix is broken. Neither says who you are. There are no ads, no analytics, no tracking, and no third-party SDKs.
 
 ## What stays on your device
 
@@ -23,8 +23,9 @@ To keep the bell schedule on your Lock Screen and Dynamic Island up to date, a s
 | Data | Why |
 |---|---|
 | Today's date and its period start and end times (not counting periods you turned off) | So the server sends an update at each of your bells. |
+| Whether it's an App Store or a test build | Nothing. The server ignores it. |
 
-The app also says whether it's an App Store or a test build, which the server ignores. Nothing identifies your device: no device ID, no push token, no app or iOS version. Phones on the same schedule send the same times, so the server keeps each different schedule once, with nothing to say whose it is.
+Nothing identifies your device: no device ID, no push token, no app or iOS version. Phones on the same schedule send the same times, so the server keeps each different schedule once, with nothing to say whose it is.
 
 **Not sent:** your name, school email, graduation year, period names, grades, assignments, location, or contacts.
 
@@ -70,7 +71,7 @@ Anything saved to Calendar or Reminders belongs to you and stays there, even if 
 - **Delete All Data** (LHS Life Settings) resets all LHS Life settings on your device and in iCloud, clears the saved copy of the school calendar, signs you out of PowerSchool, Schoology, and lunch ordering, and gives your device a new random ID for any future problem reports.
 - **Deleting the app** removes everything it stored on your device.
 
-Because the server doesn't know who you are, there's nothing about you to look up or delete on request beyond the steps above. If you have questions, contact us below.
+Because the server doesn't know who you are, there's nothing about you to look up or delete on request beyond the steps above. If you have questions, see Contact below.
 
 ## Children
 

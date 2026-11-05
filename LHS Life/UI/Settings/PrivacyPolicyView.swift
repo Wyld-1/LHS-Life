@@ -6,8 +6,8 @@
 //  be reachable from within the app; sending a student out to GitHub to read
 //  it is both a worse experience and a link that breaks the day the repo
 //  moves. The Markdown file is the single source of truth — edit it, and this
-//  screen follows. App Store Connect still needs its own hosted copy of the
-//  same text.
+//  screen follows, and so does the GitHub copy App Store Connect links to
+//  once it's pushed.
 //
 //  The renderer covers exactly what PRIVACY.md uses: headings, paragraphs,
 //  bullets, and one table. Inline bold/italic/links come free from
