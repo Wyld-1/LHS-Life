@@ -158,3 +158,14 @@ final class ScheduleTrustTests: XCTestCase {
     }
 }
 
+
+// MARK: - Settings initials
+
+final class InitialsAvatarTests: XCTestCase {
+    func test_initialsFromSchoolEmail() {
+        XCTAssertEqual(InitialsAvatar.initials(fromEmail: "llefohn28@example.org"), "LL")
+        XCTAssertEqual(InitialsAvatar.initials(fromEmail: "JDoe27@example.org"), "JD")
+        XCTAssertNil(InitialsAvatar.initials(fromEmail: ""), "signed out: a person instead")
+        XCTAssertNil(InitialsAvatar.initials(fromEmail: "x9@example.org"), "fewer than two letters")
+    }
+}

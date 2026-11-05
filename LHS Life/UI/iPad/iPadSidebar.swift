@@ -117,6 +117,7 @@ private struct NavRow: View {
 private struct SettingsRow: View {
     let onTap: () -> Void
     let showBadge: Bool
+    @Environment(UserSettings.self) private var settings
 
     var body: some View {
         VStack(spacing: 0) {
@@ -124,9 +125,7 @@ private struct SettingsRow: View {
             Button(action: onTap) {
                 HStack(spacing: 12) {
                     ZStack(alignment: .topTrailing) {
-                        Image(systemName: "person.crop.circle")
-                            .font(.system(size: 17))
-                            .foregroundStyle(Color.secondary)
+                        InitialsAvatar(email: settings.schoolEmail, size: 24)
                         if showBadge {
                             Circle()
                                 .fill(Color.lsDestructive)

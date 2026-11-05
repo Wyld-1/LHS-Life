@@ -44,6 +44,7 @@ struct PhoneToolbarConfig {
 // MARK: - Toolbar Modifier
 
 struct PhoneToolbar: ViewModifier {
+    @Environment(UserSettings.self) private var settings
     let tab: AppTab
     let config: PhoneToolbarConfig
 
@@ -136,9 +137,7 @@ struct PhoneToolbar: ViewModifier {
                         // Badge drawn as an overlay rather than .badge() —
                         // toolbar items don't carry a native badge affordance,
                         // and this matches the dot ToolbarCapsule drew before.
-                        Image(systemName: "person.crop.circle")
-                            .font(.system(size: 17, weight: .regular))
-                            .foregroundStyle(Color.lsBlue)
+                        InitialsAvatar(email: settings.schoolEmail, size: 26)
                             .overlay(alignment: .topTrailing) {
                                 if config.showSettingsBadge {
                                     Circle()
