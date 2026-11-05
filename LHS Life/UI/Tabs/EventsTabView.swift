@@ -654,32 +654,28 @@ private struct DayColumn: View {
         // Second pass: how many columns each event shares its space with.
         //
         // Counted per CLUSTER — every event linked to this one through a chain
-        // of overlaps — not just the events that overlap it directly. Counting
-        // directly gave neighbours in the same column different widths: an
-        // 8–9 AM event overlapping only the classes got half the day, while
-        // the 9 AM–3 PM event below it in the SAME column got a third, so the
-        // column visibly jogged sideways. One count per cluster keeps every
-        // column straight.
+        // of overlaps — not just the events that overlap it directly, so two
+        // events that overlap each other always agree on their width.
+        //
+        // Clusters are linked by real overlaps only, the way Calendar lays out
+        // a day. They used to also link every event beside the classes, so the
+        // class blocks kept one width all day; but then one busy hour set the
+        // width for the whole day — on Nov 12 2026, Confession and Jostens at
+        // 11 squeezed the morning's classes and Sweats Day into thirds when
+        // only two things ran side by side. Each block of time now splits by
+        // what's actually in it, and a class with nothing beside it is full
+        // width. Each class block takes the widest split among the events
+        // beside it (see the period blocks in body).
         var clusterOf = Array(0..<assignments.count)
         func root(_ i: Int) -> Int {
             var i = i
             while clusterOf[i] != i { clusterOf[i] = clusterOf[clusterOf[i]]; i = clusterOf[i] }
             return i
         }
-        // Events that sit beside the classes are linked too, even if they
-        // never overlap each other: they share the classes' column, so they
-        // must agree on its width or the class blocks change width halfway
-        // down the day.
-        let besideClasses = assignments.map { item in
-            periodSpans.contains { start, end in
-                item.event.startDate < end && item.event.endDate > start
-            }
-        }
         for i in assignments.indices {
             for j in assignments.indices where j > i {
                 let a = assignments[i].event, b = assignments[j].event
-                let overlap = a.startDate < b.endDate && a.endDate > b.startDate
-                if overlap || (besideClasses[i] && besideClasses[j]) {
+                if a.startDate < b.endDate && a.endDate > b.startDate {
                     clusterOf[root(j)] = root(i)
                 }
             }
