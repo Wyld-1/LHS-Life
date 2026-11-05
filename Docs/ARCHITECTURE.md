@@ -409,9 +409,11 @@ Apple ─► every card on the channel; each works out its own class
   about 35 phones at most on the free plan. Removed in October 2026 once the
   dashboard showed none left. `/register` and `/unregister` now answer 410, so
   a phone that never updated files a problem report instead of failing
-  silently; its card still counts down on its own clock. Leftover KV keys
-  `registry:devices` and `capacity:observed`, and the variables
-  `SUBREQUEST_BUDGET` and `MAX_DEVICES`, are unused and can be deleted.
+  silently; its card still counts down on its own clock. Its KV keys
+  (`token:*`, `registry:devices`, `capacity:observed`) and the variables
+  `SUBREQUEST_BUDGET` and `MAX_DEVICES` were deleted in November 2026. The
+  namespace itself (LHS_TOKENS, bound as `TOKENS`) is still the Worker's only
+  store: `bells:`, `broadcast:` and `issue:` keys.
 - **KV budget.** The cron lists today's schedules on odd minutes only, and
   stops once the day's end has gone out: about 280 of the 1,000 daily lists.
   Each dashboard load spends 2 more.

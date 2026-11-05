@@ -130,7 +130,7 @@ How many phones are listening is in Apple's Push Notifications Console (Overview
 
 **Tests.** `./Worker\ Tests/run.sh` runs the Worker's tests (see `Docs/TESTS.md`).
 
-**Retired: one push per phone.** Versions 1.2.0 and earlier registered each phone for pushes of its own. That system was removed in October 2026, once no phone was left on it; `/register` and `/unregister` now answer 410. If the KV namespace still has `registry:devices` or `capacity:observed`, or the Worker still has `SUBREQUEST_BUDGET` or `MAX_DEVICES` set, they're unused and can be deleted.
+**Retired: one push per phone.** Versions 1.2.0 and earlier registered each phone for pushes of its own. That system was removed in October 2026, once no phone was left on it; `/register` and `/unregister` now answer 410. Its KV keys (`token:*`, `registry:devices`, `capacity:observed`) and the `SUBREQUEST_BUDGET` and `MAX_DEVICES` variables were deleted in November 2026.
 
 ## Privacy
 
