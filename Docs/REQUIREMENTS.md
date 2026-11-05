@@ -128,10 +128,15 @@ A change that breaks one of these is revised before it ships.
 - Zoom out to month and year; zoom icons follow the system's SF Symbols
   (`square.grid.month` on iOS 27).
 - Schedule type shown for non-regular days.
-- A day is never just blank: a holiday shows as an all-day event (as on the
-  school website) with a "No school" image naming it; a day with nothing on
-  it says so; a day whose schedule couldn't be read says that, with a link to
-  the La Salle calendar.
+- A day is never just blank. A centered message (plain, never a card) says
+  why: "No school" with the holiday's name, a rotating "No events today" on a
+  day with nothing on it, or "Couldn't read this day's bell schedule" with a
+  button to the La Salle calendar. It slides with the day when swiping
+  between days and stays centered while the hours scroll.
+- A day whose schedule couldn't be read is pass/fail: it shows only that
+  message — no events, timed or all-day.
+- Holidays show as an all-day event, as on the school website, and are grayed
+  like weekends in the week strip and month view.
 - Event details: time (parsed from the title when an "all day" game names
   one), location, description, student-section theme, Save to Calendar.
 - Pull to refresh on the day view; the calendar also refreshes on every

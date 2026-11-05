@@ -92,6 +92,9 @@ private struct DayView: View {
     // else was writing the target at the same time.
     @State private var scrollDayOffset: Int?
     @State private var isProgrammaticScroll = false
+    /// The day pager's live scroll offset (iOS 18+), so the day notice can
+    /// slide with it. Nil until it's reported, and always on iOS 17.
+    @State private var pagerX: CGFloat?
 
     // MARK: Vertical scroll targeting
     //
@@ -156,34 +159,25 @@ private struct DayView: View {
         cal.dateComponents([.day], from: today, to: cal.startOfDay(for: date)).day ?? 0
     }
 
-    // A day counts as empty only when it has neither bell-schedule periods
-    // nor any calendar events — an ordinary school day always has periods
-    // to show, so this only trips on genuinely blank days (weekends with
-    // nothing on them, unscheduled breaks, etc.), not "school day with no
-    // extra events layered on top."
-    /// The day's bell schedule was posted but couldn't be read.
-    private var isSelectedDayUnreadable: Bool { store.isUnreadable(on: uiState.selectedDate) }
-
-    /// The posted holiday on the selected day — "Veterans Day - School
-    /// Holiday" — if there's no school.
-    private var selectedDayHoliday: SchoolEvent? {
-        store.events(on: DateFormatter.isoDay.string(from: uiState.selectedDate)).first { $0.isHoliday }
-    }
-
-    /// No bell blocks and no timed events on the grid. Schedules-category
-    /// events don't count: the day view never draws them (the bells are the
-    /// schedule), so a day with only those looked loaded but showed nothing.
-    private var isSelectedDayGridEmpty: Bool {
-        let dayKey = DateFormatter.isoDay.string(from: uiState.selectedDate)
+    /// What a day says when it has nothing to draw, if anything. A schedule
+    /// that couldn't be read wins outright — the day then shows nothing else
+    /// (pass/fail). Otherwise only a day with an empty grid gets a notice:
+    /// "No school" when the calendar posts a holiday, and the empty message
+    /// when there's nothing on it at all. Schedules-category events don't
+    /// count as something on the day; the grid never draws them.
+    private func notice(for date: Date) -> DayNotice? {
+        if store.isUnreadable(on: date) { return .unreadable }
+        let dayKey = DateFormatter.isoDay.string(from: date)
+        let events = store.events(on: dayKey)
         let noPeriods = store.bellSchedules[dayKey]?.periods.isEmpty ?? true
-        let noTimed = !store.events(on: dayKey).contains { !$0.isAllDay && $0.category != .schedules }
-        return noPeriods && noTimed
-    }
-
-    private var isSelectedDayEmpty: Bool {
-        let dayKey = DateFormatter.isoDay.string(from: uiState.selectedDate)
-        let noAllDay = !store.events(on: dayKey).contains { $0.isAllDay && $0.category != .schedules }
-        return isSelectedDayGridEmpty && noAllDay
+        let noTimed = !events.contains { !$0.isAllDay && $0.category != .schedules && $0.endDate > $0.startDate }
+        guard noPeriods && noTimed else { return nil }
+        if let holiday = events.first(where: \.isHoliday) {
+            return .noSchool(holiday: holiday.title,
+                             isToday: Calendar.current.isDate(date, inSameDayAs: DebugClock.shared.now))
+        }
+        let noAllDay = !events.contains { $0.isAllDay && $0.category != .schedules }
+        return noAllDay ? .empty(dayKey: dayKey) : nil
     }
 
     var body: some View {
@@ -255,6 +249,7 @@ private struct DayView: View {
                                     }
                                     .scrollTargetLayout()
                                 }
+                                .modifier(PagerOffsetTracking(x: $pagerX))
                                 .scrollTargetBehavior(.viewAligned)
                                 .scrollPosition(id: $scrollDayOffset)
                                 .onAppear {
@@ -297,6 +292,39 @@ private struct DayView: View {
                     }
                 }
                 .coordinateSpace(name: Self.gridSpace)
+                // Over the grid, but not inside its vertical scroll: the notice
+                // stays centered while the hours scroll under it, and slides
+                // sideways with the pager. Only the days on screen are drawn.
+                .overlay(alignment: .topLeading) {
+                    GeometryReader { g in
+                        let lower = dayRange.lowerBound
+                        // Live offset where there is one; otherwise the day the
+                        // pager has settled on (iOS 17: the notice swaps when a
+                        // swipe lands instead of sliding with it).
+                        let settled = scrollDayOffset ?? offsetFor(uiState.selectedDate)
+                        let pagerX = self.pagerX ?? -CGFloat(settled - lower) * columnWidth
+                        let position = -pagerX / max(columnWidth, 1) + Double(lower)
+                        let first = Int(position.rounded(.down))
+                        ZStack(alignment: .topLeading) {
+                            ForEach(first...(first + 1), id: \.self) { offset in
+                                if dayRange.contains(offset), let notice = notice(for: dayDate(offset)) {
+                                    DayNoticeView(notice: notice)
+                                        .position(
+                                            x: Grid.gutterWidth + CGFloat(offset - lower) * columnWidth + pagerX + columnWidth / 2,
+                                            // The visible middle: the dock and the
+                                            // homework button cover the bottom.
+                                            y: max(120, (g.size.height - 150) / 2)
+                                        )
+                                }
+                            }
+                        }
+                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                        // Never over the time gutter while sliding.
+                        .mask(alignment: .leading) {
+                            Rectangle().padding(.leading, Grid.gutterWidth)
+                        }
+                    }
+                }
                 // Pull down from the top of the grid to refetch the calendar.
                 // The day grid opens scrolled to now, so this is reachable
                 // after scrolling up to 6 AM — deliberate, since the calendar
@@ -329,50 +357,6 @@ private struct DayView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color.lsBackground)
 
-            // Screen-relative overlay — centers on the actual visible
-            // viewport (this outer ZStack's geo), not on the tall scrolled
-            // grid content behind it, so it's always dead-center regardless
-            // of scroll position. Purely visual (allowsHitTesting false) and
-            // scrolling stays fully enabled underneath — nothing here
-            // intercepts or restricts it.
-            //
-            // Vertical band is an ESTIMATE, not a measurement: the actual
-            // top (WeekStrip's real height) and bottom (the Homework
-            // accessory/FAB, which lives in a sibling view — PhoneLayout/
-            // AppDock — entirely outside what this view can see or measure)
-            // aren't available here. If it's off, these two padding numbers
-            // are the ones to nudge.
-            if isSelectedDayUnreadable {
-                // Shown whatever else is on the day — the posting the schedule
-                // was in is itself an event — and tappable, unlike the empty
-                // state below: the link is the whole point.
-                VStack {
-                    Spacer(minLength: 0)
-                    UnreadableDayView()
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, LS.contentTopInset + 96)
-                .padding(.bottom, 150)
-            } else if let holiday = selectedDayHoliday, isSelectedDayGridEmpty {
-                VStack {
-                    Spacer(minLength: 0)
-                    NoSchoolDayView(holiday: holiday.title,
-                                    isToday: Calendar.current.isDate(uiState.selectedDate, inSameDayAs: DebugClock.shared.now))
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, LS.contentTopInset + 96)
-                .padding(.bottom, 150)
-                .allowsHitTesting(false)
-            } else if isSelectedDayEmpty {
-                VStack {
-                    Spacer(minLength: 0)
-                    EmptyDayView(dayKey: DateFormatter.isoDay.string(from: uiState.selectedDate))
-                    Spacer(minLength: 0)
-                }
-                .padding(.top, LS.contentTopInset + 96)
-                .padding(.bottom, 150)
-                .allowsHitTesting(false)
-            }
             }
         }
         .ignoresSafeArea(edges: .top)
@@ -382,103 +366,106 @@ private struct DayView: View {
     }
 }
 
-// MARK: - Empty Day View
-// Shown instead of the scrollable grid when the selected day has neither
-// bell-schedule periods nor calendar events — a static, non-scrolling
-// page rather than an empty scroll view with nothing to find in it.
-// Message is picked pseudo-randomly per day (stable within a session via
-// the day's own hash, so it doesn't change on every re-render) from a
-// small rotating list, matching the app's existing lightly-playful voice
-// elsewhere (e.g. ScheduleHeaderPill's "Happy Friday! 🎉").
+// MARK: - Day Notice
+// What a day says when it has nothing to draw: nothing on it, no school, or a
+// schedule that couldn't be read. Centered on the screen, not on the grid —
+// it slides with the day when swiping between days and stays put when
+// scrolling the hours (see DayNoticeLayer). Plain, no card: nothing about it
+// should look like something to dismiss.
 
-private struct EmptyDayView: View {
-    let dayKey: String
+enum DayNotice {
+    case empty(dayKey: String)
+    case noSchool(holiday: String, isToday: Bool)
+    case unreadable
 
-    private static let messages = [
-        "No events today",
-        "Nothing on the calendar",
-        "All quiet today",
-        "Nothing scheduled",
-        "Free day",
-        "Not a thing on here",
-        "Clear skies ahead",
-    ]
-
-    private var message: String {
-        let index = abs(dayKey.hashValue) % Self.messages.count
-        return Self.messages[index]
-    }
-
-    var body: some View {
-        VStack(spacing: LS.sm) {
-            Image(systemName: "calendar.badge.checkmark")
-                .font(.system(size: 40, weight: .medium))
-                .foregroundStyle(Color.lsTertiary)
-            Text(message)
-                .font(.lsHeadline)
-                .foregroundStyle(Color.lsSecondary)
+    var symbol: String {
+        switch self {
+        case .empty:      return "calendar.badge.checkmark"
+        case .noSchool:   return "book.closed"
+        case .unreadable: return "calendar.badge.exclamationmark"
         }
     }
-}
 
-// MARK: - No School Day View
-// A day the calendar posts as a holiday or a day off. Without this the day
-// view was blank — the holiday is a Schedules-category event, which the grid
-// never draws — and looked like it hadn't loaded. Same look as EmptyDayView;
-// the holiday's own name underneath, as the school website shows it.
-
-private struct NoSchoolDayView: View {
-    let holiday: String
-    let isToday: Bool
-
-    var body: some View {
-        VStack(spacing: LS.sm) {
-            Image(systemName: "book.closed")
-                .font(.system(size: 40, weight: .medium))
-                .foregroundStyle(Color.lsTertiary)
-            Text(isToday ? "No school today" : "No school")
-                .font(.lsHeadline)
-                .foregroundStyle(Color.lsSecondary)
-            Text(holiday)
-                .font(.lsCaption)
-                .foregroundStyle(Color.lsTertiary)
-                .multilineTextAlignment(.center)
+    var title: String {
+        switch self {
+        case .empty(let dayKey):
+            // Picked per day, stable within a session, in the app's lightly
+            // playful voice (like the header's "Happy Friday! 🎉").
+            let messages = ["No events today", "Nothing on the calendar", "All quiet today",
+                            "Nothing scheduled", "Free day", "Not a thing on here", "Clear skies ahead"]
+            return messages[abs(dayKey.hashValue) % messages.count]
+        case .noSchool(_, let isToday): return isToday ? "No school today" : "No school"
+        case .unreadable:               return "Couldn't read this day's\nbell schedule"
         }
-        .padding(.horizontal, LS.lg)
     }
+
+    var subtitle: String? {
+        switch self {
+        case .noSchool(let holiday, _): return holiday
+        case .unreadable:               return "The La Salle calendar has it."
+        case .empty:                    return nil
+        }
+    }
+
+    var isUnreadable: Bool { if case .unreadable = self { return true }; return false }
 }
 
-// MARK: - Unreadable Day View
-// A school day whose bell schedule was posted but couldn't be read. Laid out
-// like EmptyDayView, on a card so it reads over whatever events the day has,
-// with a link to the school's own calendar — the source of truth the app
-// failed to read. The app never shows a guessed schedule instead.
+private struct DayNoticeView: View {
+    let notice: DayNotice
 
-private struct UnreadableDayView: View {
     var body: some View {
-        VStack(spacing: LS.sm) {
-            Image(systemName: "calendar.badge.exclamationmark")
-                .font(.system(size: 40, weight: .medium))
-                .foregroundStyle(Color.lsTertiary)
-            Text("Couldn't read this day's\nbell schedule")
-                .font(.lsHeadline)
-                .foregroundStyle(Color.lsSecondary)
-                .multilineTextAlignment(.center)
-            Link(destination: AppConstants.schoolCalendarURL) {
-                Text("Open the La Salle calendar")
-                    .font(.lsCaption.weight(.semibold))
-                    .foregroundStyle(Color.lsBlue)
-                    .padding(.horizontal, LS.md)
-                    .frame(height: LS.chipHeight)
-                    .background(Color.lsBlue.opacity(0.12))
-                    .clipShape(Capsule())
+        VStack(spacing: 0) {
+            Group {
+                Image(systemName: notice.symbol)
+                    .font(.system(size: 44, weight: .regular))
+                    .foregroundStyle(Color.lsTertiary)
+                    .padding(.bottom, LS.md)
+                Text(notice.title)
+                    .font(.lsHeadline)
+                    .foregroundStyle(Color.lsSecondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let subtitle = notice.subtitle {
+                    Text(subtitle)
+                        .font(.lsCaption)
+                        .foregroundStyle(Color.lsTertiary)
+                        .multilineTextAlignment(.center)
+                        .padding(.top, LS.xs)
+                }
             }
-            .padding(.top, LS.xs)
+            // Only the button takes touches; everything else lets them through
+            // to the grid underneath, so scrolling works right over the text.
+            .allowsHitTesting(false)
+
+            if notice.isUnreadable {
+                Link(destination: AppConstants.schoolCalendarURL) {
+                    Text("Open the La Salle calendar")
+                        .font(.lsCaption.weight(.semibold))
+                        .foregroundStyle(Color.lsBlue)
+                        .padding(.horizontal, LS.md)
+                        .frame(height: LS.chipHeight)
+                        .background(Color.lsBlue.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+                .padding(.top, LS.md)
+            }
         }
-        .padding(LS.lg)
-        .background(Color.lsSurface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(Color.lsTertiary.opacity(0.25), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.25), radius: 16, y: 6)
+        .frame(maxWidth: 280)
+    }
+}
+
+/// Follows the day pager's horizontal scroll offset, so the day notice can
+/// slide with the days. iOS 18's scroll geometry; nothing on iOS 17.
+private struct PagerOffsetTracking: ViewModifier {
+    @Binding var x: CGFloat?
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, offset in
+                x = -offset
+            }
+        } else {
+            content
+        }
     }
 }
 
@@ -572,7 +559,10 @@ private struct DayColumn: View {
     }
 
     private var timedEvents: [SchoolEvent] {
-        events.filter {
+        // Pass/fail: a day whose schedule couldn't be read shows nothing but
+        // the notice — no events either. Better cautious than wrong.
+        guard !store.isUnreadable(on: date) else { return [] }
+        return events.filter {
             $0.category != .schedules &&
             !$0.isAllDay &&
             // Zero-duration events (CalendarWiz emits a few, e.g. "Mass of
@@ -964,7 +954,9 @@ private struct AllDayStrip: View {
     /// Schedules-category events stay hidden — the bells are the schedule —
     /// but a holiday is news, and the school website shows it the same way.
     private var allDayEvents: [SchoolEvent] {
-        store.events(on: dayKey).filter { $0.isAllDay && ($0.category != .schedules || $0.isHoliday) }
+        // Pass/fail, as in the grid: nothing on a day that couldn't be read.
+        guard !store.isUnreadable(on: date) else { return [] }
+        return store.events(on: dayKey).filter { $0.isAllDay && ($0.category != .schedules || $0.isHoliday) }
     }
 
     private func color(for event: SchoolEvent) -> Color { event.category.pillColor }
@@ -1007,6 +999,7 @@ private struct AllDayStrip: View {
 
 struct WeekStrip: View {
     @Binding var selectedDate: Date
+    @Environment(CalendarStore.self) private var store
 
     private let cal = Calendar.current
     @State private var weekOffset: Int = 0
@@ -1080,7 +1073,8 @@ struct WeekStrip: View {
                     HStack(spacing: 0) {
                         ForEach(days(for: offset), id: \.self) { day in
                             DayChip(date: day,
-                                    isSelected: cal.isDate(day, inSameDayAs: selectedDate))
+                                    isSelected: cal.isDate(day, inSameDayAs: selectedDate),
+                                    isHoliday: store.isHoliday(dayKey: DateFormatter.isoDay.string(from: day)))
                                 .frame(maxWidth: .infinity)
                                 .contentShape(Rectangle())
                                 .onTapGesture {
@@ -1157,6 +1151,8 @@ struct WeekStrip: View {
 private struct DayChip: View {
     let date: Date
     let isSelected: Bool
+    /// A posted day off, grayed like a weekend.
+    var isHoliday: Bool = false
 
     private let cal = Calendar.current
     // DebugClock, not isDateInToday: identical in normal use, and it keeps
@@ -1208,7 +1204,7 @@ private struct DayChip: View {
                     .foregroundStyle(
                         isSelected ? .white :
                         isToday    ? Color.lsBlue :
-                        isWeekend  ? Color.lsSecondary :
+                        isWeekend || isHoliday ? Color.lsSecondary :
                                      Color.lsPrimary
                     )
             }
@@ -1409,6 +1405,7 @@ private struct MonthGrid: View {
                                 isSelected: cal.isDate(day, inSameDayAs: selectedDate),
                                 isToday: cal.isDate(day, inSameDayAs: today),
                                 summary: store.summary(for: DateFormatter.isoDay.string(from: day)),
+                                isHoliday: store.isHoliday(dayKey: DateFormatter.isoDay.string(from: day)),
                                 onTap: { onTap(day) }
                             )
                         } else {
@@ -1433,6 +1430,8 @@ private struct MonthDayCell: View {
     let isSelected: Bool
     let isToday: Bool
     let summary: DaySummary
+    /// A posted day off, grayed like a weekend.
+    let isHoliday: Bool
     let onTap: () -> Void
 
     private let cal = Calendar.current
@@ -1476,7 +1475,7 @@ private struct MonthDayCell: View {
                     .foregroundStyle(
                         isSelected ? .white :
                         isToday    ? Color.lsBlue :
-                        isWeekend  ? Color.lsSecondary :
+                        isWeekend || isHoliday ? Color.lsSecondary :
                                      Color.lsPrimary
                     )
             }

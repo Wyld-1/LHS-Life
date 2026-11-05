@@ -369,6 +369,13 @@ final class CalendarStore {
     }
     func bellSchedule(for dayKey: String) -> BellSchedule? { bellSchedules[dayKey] }
 
+    /// A day the calendar posts as a holiday or a day off ("Veterans Day -
+    /// School Holiday", "Christmas Break"). Grayed like a weekend in the week
+    /// strip and month view.
+    func isHoliday(dayKey: String) -> Bool {
+        events.contains { $0.dayKey == dayKey && $0.isHoliday }
+    }
+
     /// This student's school day on `date`: when it starts and ends, and what
     /// kind of schedule it is. Nil on days without school for them —
     /// weekends, holidays, breaks and their own Pathways days. The Shortcuts
