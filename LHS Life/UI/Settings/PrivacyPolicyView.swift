@@ -180,11 +180,12 @@ enum PolicyDocument {
                     .trimmingCharacters(in: CharacterSet(charactersIn: "|"))
                     .components(separatedBy: "|")
                     .map { $0.trimmingCharacters(in: .whitespaces) }
-                // Skip the |---|---| separator and the header row: the section
-                // heading above the table already says what the columns are.
+                // Skip the |---|---| separator and the header row above it:
+                // the section heading already says what the columns are.
                 let isSeparator = cells.allSatisfy { $0.allSatisfy { ch in ch == "-" || ch == ":" } }
-                let isHeader = cells == ["Data", "Why"]
-                if !isSeparator && !isHeader && cells.count >= 2 {
+                if isSeparator {
+                    if blocks.last?.kind == .tableRow { blocks.removeLast() }
+                } else if cells.count >= 2 {
                     blocks.append(PolicyBlock(kind: .tableRow, text: cells[0], secondary: cells[1]))
                 }
             } else {

@@ -2,84 +2,67 @@
 
 _Effective November 2026_
 
-LHS Life is a student-built companion app for La Salle High School in Yakima, WA. It's designed to keep as much as possible on your own device. This policy explains what the app stores, what leaves your device, how long it's kept, and how to delete it.
+LHS Life is a student-built app for La Salle High School in Yakima, WA. It keeps as much as it can on your device. It has no ads, analytics, tracking, or third-party SDKs, and it never sells or shares your data.
 
-**The short version:** your school email, grades, assignments, and settings never reach an LHS Life server. The app sends its own server just two kinds of messages: today's bell times, if you turn Live Activities on, and a short note when something the school can fix is broken. Neither says who you are. There are no ads, no analytics, no tracking, and no third-party SDKs.
+## Where your data goes
 
-## What stays on your device
-
-- **Your school email and graduation year.** You sign in with your school email. It's saved on your device and never sent to an LHS Life server. Your graduation year can be changed in Settings.
-- **Your preferences.** Period names and colors, which periods you have, notification choices, ASB settings, and Live Activity settings.
-- **A copy of the school calendar**, so the app opens fast and works offline.
-
-## What syncs through your iCloud
-
-If you're signed in to iCloud, LHS Life uses Apple's iCloud key-value storage to sync your setup between your own devices (like an iPhone and an iPad). Synced items include your school email, graduation year, period names and colors, and whether you've signed in. Alert settings (Pro Dress, Late Start, ASB and Live Activities) stay on each device, so you choose separately where you get reminders. This data lives in **your** private iCloud account. The LHS Life developers can't see it.
-
-## What's sent to the LHS Life server (only with Live Activities on)
-
-To keep the bell schedule on your Lock Screen and Dynamic Island up to date, a small server sends one update at each bell through Apple's push service, and Apple delivers that same update to every phone showing the LHS Life Live Activity. Your phone signs up for those updates with Apple directly, and Apple doesn't tell the server who signed up. Each phone works out its own class from the schedule it already has. So the server never needs to know which phones are listening — the app sends it only:
-
-| Data | Why |
+| What | Where it goes |
 |---|---|
-| Today's date and its period start and end times (not counting periods you turned off) | So the server sends an update at each of your bells. |
-| Whether it's an App Store or a test build | Nothing. The server ignores it. |
+| Your school email, graduation year, classes, and settings | Your device, and your own iCloud if you use it |
+| Today's bell times, only with Live Activities on | The LHS Life server, with nothing that identifies you |
+| Problem reports, when something the school can fix breaks | The LHS Life server, under a random ID |
+| What you do in PowerSchool, Schoology, and lunch ordering | Those services directly, never LHS Life |
 
-Nothing identifies your device: no device ID, no push token, no app or iOS version. Phones on the same schedule send the same times, so the server keeps each different schedule once, with nothing to say whose it is.
+## On your device
 
-**Not sent:** your name, school email, graduation year, period names, grades, assignments, location, or contacts.
+Your school email, graduation year, classes, settings, and a saved copy of the school calendar stay on your device. If you use iCloud, your email, graduation year, and classes also sync to your other devices through your private iCloud account. Alert and Live Activity settings stay on each device.
 
-**How long it's kept:** the bell times are deleted automatically after about 3 days.
+## Live Activities
+
+The server sends one update at each bell, and Apple delivers it to every phone showing the LHS Life Live Activity. Your phone subscribes through Apple, so the server never learns who is listening.
+
+With Live Activities on, your phone sends the server today's date, the start and end times of the periods you have turned on, and whether it's an App Store or test build, which the server ignores. Nothing else: no device ID, push token, or anything about you. Identical schedules are stored once, and all are deleted after 3 days.
 
 ## Problem reports
 
-When something breaks in a way the school can fix — the school calendar can't be reached, a posted schedule can't be read, a school website won't load — the app tells the same server, so the school can see how many devices are affected instead of waiting for someone to report it. It sends a random install ID, the app and iOS version, and a short description of the failure, at most once per device per problem per day. It never sends what you typed, what you were looking at, or anything about you. The install ID is made up by the app, isn't connected to your name, email, or Apple account, and only lets the server count each phone once. Reports are shown only on a password-protected status page for the people who run LHS Life, and are deleted automatically after 7 days.
+When something the school can fix breaks (the calendar can't be reached, a bell schedule can't be read, a school website won't load, or a Live Activity fails), the app reports it, at most once a day per problem. A report holds a random install ID made up by the app, the app and iOS version, and a short description of the failure, never anything you typed or anything about you. Reports are visible only on a password-protected status page for the people who run LHS Life, and are deleted after 7 days.
 
-## If you used an earlier version
+## Before version 1.2.1
 
-Before version 1.2.1, the server sent each phone its own Lock Screen updates, so the app also sent a random device ID, a Live Activity push token from Apple, and its app and iOS version along with your bell times. That system has been switched off, and every record it kept has been deleted. An older version that tries it now is simply turned away, and nothing it sends is stored.
+Earlier versions also sent a random device ID, an Apple push token, and the app and iOS version. That system is switched off and everything it stored is deleted. Requests from old versions are refused and not stored.
 
-## Who else is involved
+## Other services
 
-- **Cloudflare** hosts the LHS Life server. Cloudflare can see the IP address of each request. The server doesn't store IP addresses, but Cloudflare keeps short-term request logs (a few days), which include the random install ID sent with problem reports.
-- **Apple** delivers Lock Screen updates and notifications through the Apple Push Notification service, and runs iCloud.
+- **Apple** delivers Live Activity updates and notifications, and runs iCloud ([privacy policy](https://www.apple.com/legal/privacy/)).
+- **Cloudflare** hosts the server. It sees each request's IP address, which the server doesn't keep, and holds request logs, which can include a report's install ID, for a few days ([privacy policy](https://www.cloudflare.com/privacypolicy/)).
+- **PowerSchool, Schoology, and lunch ordering** are their own websites shown inside the app. Your sign-in and activity go straight to them. LHS Life only darkens them in dark mode, lets you print, and fills in your school email on the Microsoft sign-in page. It never reads or stores your passwords or school data.
+- **The school calendar** comes from La Salle's public feed, with nothing about you in the request.
 
-LHS Life only uses these providers to run the features described here. Their handling of this data is covered by the [Cloudflare Privacy Policy](https://www.cloudflare.com/privacypolicy/) and the [Apple Privacy Policy](https://www.apple.com/legal/privacy/), which protect it at least as well as this policy does. LHS Life doesn't sell or share your data with anyone else.
+## Permissions
 
-## School websites inside the app
+- **Notifications** for the reminders and alerts you choose, all scheduled on your device.
+- **Calendars (add only)** when you tap Save to Calendar. LHS Life can't see your events.
+- **Reminders** when you add homework. LHS Life only uses its own homework list.
+- **Live Activities** for the bell schedule on your Lock Screen.
 
-The PowerSchool, Schoology, and lunch-ordering tabs show those websites directly. When you sign in there, your username, password, and everything you do goes straight to those services, under their own privacy policies. LHS Life doesn't read, store, or send your passwords or school data.
+What you save to Calendar or Reminders stays yours, even if you delete LHS Life.
 
-LHS Life changes those pages in only three ways: it adjusts how they look (dark mode), lets you print, and fills in your school email on your school's Microsoft sign-in page so you don't have to type it. Your password is left to iOS Keychain autofill, which LHS Life can't see. Your device keeps those sites' login cookies so you stay signed in, like a web browser would.
+## Your choices
 
-The school calendar is downloaded from La Salle's public calendar feed. That request doesn't include any information about you.
+- **Turn off Live Activities** to stop sending bell times.
+- **Sign Out** clears your email and graduation year.
+- **Delete All Data** resets every setting on your device and in iCloud, clears the saved calendar, signs you out of the school websites, and gives you a new install ID.
+- **Delete the app** to remove everything it stored on your device.
 
-## Permissions the app asks for
-
-- **Notifications**, after you sign in: Pro Dress reminders, schedule-change alerts, ASB reminders, and Live Activity nudges. They're all scheduled on your device.
-- **Calendars (add events only):** only when you tap "Save to Calendar." LHS Life can add the event to your calendar but can't see anything already on it.
-- **Reminders:** only when you add homework. Assignments go into a list in your own Reminders app.
-- **Live Activities:** to show the bell schedule on your Lock Screen.
-
-Anything saved to Calendar or Reminders belongs to you and stays there, even if you delete LHS Life or use Delete All Data.
-
-## Your choices and deleting your data
-
-- **Turn off Live Activities** (LHS Life Settings) to stop sending your bell times to the LHS Life server.
-- **Turn off notifications, calendar, or reminders access** at any time in the iOS Settings app, under LHS Life.
-- **Sign Out** (LHS Life Settings) clears your email and graduation year.
-- **Delete All Data** (LHS Life Settings) resets all LHS Life settings on your device and in iCloud, clears the saved copy of the school calendar, signs you out of PowerSchool, Schoology, and lunch ordering, and gives your device a new random ID for any future problem reports.
-- **Deleting the app** removes everything it stored on your device.
-
-Because the server doesn't know who you are, there's nothing about you to look up or delete on request beyond the steps above. If you have questions, see Contact below.
+The server holds nothing that identifies you, so there's nothing about you to look up or delete.
 
 ## Children
 
-LHS Life is built for La Salle High School students, families, and staff. It doesn't knowingly collect personal information from children under 13, and none of the data described above is linked to anyone's identity.
+LHS Life is for La Salle students, families, and staff. It doesn't knowingly collect personal information from children under 13, and nothing it collects is linked to anyone.
 
 ## Changes
 
-If this policy changes, the updated version will be posted here with a new effective date.
+Updates are posted here with a new effective date.
 
 ## Contact
 
