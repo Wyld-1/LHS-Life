@@ -6,12 +6,13 @@
 //  Presented from the phone button in the iPhone toolbar.
 //
 //  Two sections:
-//    Office   — LaSalle's main office number
+//    Office   — La Salle's main office number
 //    Support  — Upper Room (Catholic crisis, 24/7), Teen Link (WA peer line),
 //               and 988 (national crisis lifeline)
 //
 //  iOS presents its native "Call {number}?" confirmation sheet on tap —
-//  we never display the raw digits ourselves.
+//  we never display the raw digits ourselves. Built as a stock grouped List,
+//  matching Settings.
 //
 
 import SwiftUI
@@ -32,7 +33,7 @@ struct PhoneContactsSheet: View {
 
     private static let office: [Contact] = [
         .init(
-            label: "LaSalle Office",
+            label: "La Salle Office",
             detail: nil,
             number: "5092252900",
             color: Color.lsBlue
@@ -62,88 +63,51 @@ struct PhoneContactsSheet: View {
 
     // MARK: - Body
 
+    // A stock grouped list, like Settings: a native title bar and sections
+    // instead of the hand-built header, cards and dividers it had before.
     var body: some View {
-        VStack(spacing: 0) {
-            // Sheet handle + header
-            HStack {
-                Text("Contact")
-                    .font(.lsTitle)
-                    .foregroundStyle(Color.lsPrimary)
-                Spacer()
-                Button("Cancel") { dismiss() }
-                    .font(.lsHeadline)
-                    .foregroundStyle(Color.lsBlue)
+        NavigationStack {
+            List {
+                Section("Office") { rows(Self.office) }
+                Section("Support") { rows(Self.support) }
             }
-            .padding(.horizontal, LS.md)
-            .padding(.top, LS.lg)
-            .padding(.bottom, LS.md)
-
-            Rectangle()
-                .fill(Color.lsTertiary.opacity(LSDivider.sectionOpacity))
-                .frame(height: LSDivider.thickness)
-
-            ScrollView {
-                VStack(spacing: LS.lg) {
-                    contactSection(label: "Office", contacts: Self.office)
-                    contactSection(label: "Support", contacts: Self.support)
-                }
-                .padding(.horizontal, LS.md)
-                .padding(.vertical, LS.md)
-            }
-        }
-        .background(Color.lsSurface)
-    }
-
-    // MARK: - Helpers
-
-    private func contactSection(label: String, contacts: [Contact]) -> some View {
-        VStack(alignment: .leading, spacing: LS.sm) {
-            sectionLabel(label)
-
-            VStack(spacing: 0) {
-                ForEach(Array(contacts.enumerated()), id: \.offset) { index, contact in
-                    if index > 0 {
-                        rowDivider
-                    }
-                    contactRow(contact)
+            .listStyle(.insetGrouped)
+            .navigationTitle("Contact")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
                 }
             }
-            .lsCard()
         }
+        .tint(Color.lsBlue)
     }
 
-    /// Section chrome comes from DesignSystem (LSSectionLabel / LSRowDivider)
-    /// — these thin wrappers exist only so the call sites below read the same
-    /// as SettingsSheetView's.
-    private func sectionLabel(_ text: String) -> some View {
-        LSSectionLabel(text: text)
-    }
+    // MARK: - Rows
 
-    private var rowDivider: some View { LSRowDivider() }
-
-    private func contactRow(_ contact: Contact) -> some View {
-        Button { makeCall(contact.number) } label: {
-            HStack(alignment: contact.detail == nil ? .center : .top, spacing: LS.md) {
-                Image(systemName: "phone.fill")
-                    .foregroundStyle(contact.color)
-                    .padding(.top, contact.detail != nil ? 2 : 0)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(contact.label)
-                        .font(.lsHeadline)
+    private func rows(_ contacts: [Contact]) -> some View {
+        ForEach(contacts, id: \.number) { contact in
+            Button { makeCall(contact.number) } label: {
+                HStack(alignment: contact.detail == nil ? .center : .firstTextBaseline, spacing: LS.md) {
+                    Image(systemName: "phone.fill")
                         .foregroundStyle(contact.color)
-                    if let detail = contact.detail {
-                        Text(detail)
-                            .font(.lsCaption)
-                            .foregroundStyle(Color.lsSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(contact.label)
+                            .font(.headline)
+                            .foregroundStyle(contact.color)
+                        if let detail = contact.detail {
+                            Text(detail)
+                                .font(.subheadline)
+                                // The label color, not .secondary: inside a
+                                // button that would be a faded tint.
+                                .foregroundStyle(Color(uiColor: .secondaryLabel))
+                        }
                     }
                 }
-                Spacer()
+                .padding(.vertical, 2)
             }
-            .padding(LS.md)
-            .frame(maxWidth: .infinity)
+            .accessibilityHint("Calls \(contact.label)")
         }
-        .buttonStyle(.plain)
     }
 
     private func makeCall(_ number: String) {
