@@ -130,11 +130,12 @@ A change that breaks one of these is revised before it ships.
 - Schedule type shown for non-regular days.
 - A day is never just blank. A centered message (plain, never a card) says
   why: "No school" with the holiday's name, a rotating "No events today" on a
-  day with nothing on it, or "Couldn't read this day's bell schedule" with a
-  button to the La Salle calendar. It slides with the day when swiping
+  day with nothing on it, or "Couldn't read the bell schedule" with a button
+  to the La Salle calendar. Centered on the screen. It slides with the day when swiping
   between days and stays centered while the hours scroll.
 - A day whose schedule couldn't be read is pass/fail: it shows only that
-  message — no events, timed or all-day.
+  message — no events, timed or all-day, in the day view or the month view.
+  The app doesn't flag those days ahead of time; the server's dashboard does.
 - Holidays show as an all-day event, as on the school website, and are grayed
   like weekends in the week strip and month view.
 - Event details: time (parsed from the title when an "all day" game names

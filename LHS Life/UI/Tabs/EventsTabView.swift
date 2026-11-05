@@ -310,7 +310,10 @@ private struct DayView: View {
                                 if dayRange.contains(offset), let notice = notice(for: dayDate(offset)) {
                                     DayNoticeView(notice: notice)
                                         .position(
-                                            x: Grid.gutterWidth + CGFloat(offset - lower) * columnWidth + pagerX + columnWidth / 2,
+                                            // Centered on the screen when the day is
+                                            // settled, not on the column beside the
+                                            // time gutter.
+                                            x: g.size.width / 2 + CGFloat(offset - lower) * columnWidth + pagerX,
                                             // The visible middle: the dock and the
                                             // homework button cover the bottom.
                                             y: max(120, (g.size.height - 150) / 2)
@@ -395,15 +398,14 @@ enum DayNotice {
                             "Nothing scheduled", "Free day", "Not a thing on here", "Clear skies ahead"]
             return messages[abs(dayKey.hashValue) % messages.count]
         case .noSchool(_, let isToday): return isToday ? "No school today" : "No school"
-        case .unreadable:               return "Couldn't read this day's\nbell schedule"
+        case .unreadable:               return "Couldn't read the bell schedule"
         }
     }
 
     var subtitle: String? {
         switch self {
         case .noSchool(let holiday, _): return holiday
-        case .unreadable:               return "The La Salle calendar has it."
-        case .empty:                    return nil
+        case .unreadable, .empty:       return nil
         }
     }
 

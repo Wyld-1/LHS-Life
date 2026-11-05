@@ -411,6 +411,12 @@ final class CalendarStore {
     }
 
     func summary(for dayKey: String) -> DaySummary {
+        // Pass/fail, as in the day view: a day whose schedule couldn't be read
+        // shows no events in the month view either. They can't be viewed in
+        // the app that day, and the dashboard flags the day ahead of time.
+        if unreadableSchedules[dayKey] != nil {
+            return DaySummary(scheduleType: nil, eventCategories: [])
+        }
         let schedule = bellSchedules[dayKey]
         let dayEvents = events(on: dayKey)
         let cats = Set(dayEvents.filter { !$0.isAllDay && $0.category != .schedules }.map { $0.category })
