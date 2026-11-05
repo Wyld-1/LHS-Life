@@ -1,6 +1,6 @@
 # LHS Life Privacy Policy
 
-_Effective October 2026_
+_Effective November 2026_
 
 LHS Life is a student-built companion app for La Salle High School in Yakima, WA. It's designed to keep as much as possible on your own device. This policy explains what the app stores, what leaves your device, how long it's kept, and how to delete it.
 
@@ -82,4 +82,4 @@ If this policy changes, the updated version will be posted here with a new effec
 
 ## Contact
 
-Questions? Contact La Salle High School ASB at **[contact email]**.
+Contact La Salle High School at **[phudson@lasalleyakima.org](mailto:phudson@lasalleyakima.org)**.

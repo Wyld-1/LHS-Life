@@ -80,4 +80,9 @@ enum AppConstants {
     // Shown in the app by PrivacyPolicyView, rendered from
     // Resources/PRIVACY.md — no URL, so nothing to break when the repo moves.
     // App Store Connect still needs its own hosted copy of the same text.
+
+    /// Who to contact about the app and its privacy policy. PRIVACY.md spells
+    /// the address out too, because its hosted copy is plain text, and a
+    /// test fails if the two ever differ.
+    static let contactEmail = "phudson@lasalleyakima.org"
 }

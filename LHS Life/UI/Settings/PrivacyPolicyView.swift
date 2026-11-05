@@ -143,7 +143,7 @@ enum PolicyDocument {
               let raw = try? String(contentsOf: url, encoding: .utf8) else {
             return [PolicyBlock(
                 kind: .paragraph,
-                text: "The privacy policy couldn't be loaded. Please contact La Salle High School ASB."
+                text: "The privacy policy couldn't be loaded. Contact La Salle High School at \(AppConstants.contactEmail)."
             )]
         }
         return parse(raw)

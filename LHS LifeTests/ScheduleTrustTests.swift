@@ -159,6 +159,19 @@ final class ScheduleTrustTests: XCTestCase {
 }
 
 
+// MARK: - Privacy policy
+
+final class PrivacyPolicyTests: XCTestCase {
+    /// The policy is Markdown so its hosted copy reads the same; this keeps
+    /// its contact address and AppConstants.contactEmail from drifting apart.
+    func test_policyNamesTheContactEmail() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "PRIVACY", withExtension: "md"))
+        let policy = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(policy.contains("mailto:\(AppConstants.contactEmail)"))
+        XCTAssertFalse(policy.contains("[contact email]"))
+    }
+}
+
 // MARK: - Settings initials
 
 final class InitialsAvatarTests: XCTestCase {
