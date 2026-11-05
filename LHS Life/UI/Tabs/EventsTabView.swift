@@ -440,19 +440,38 @@ private struct DayNoticeView: View {
             .allowsHitTesting(false)
 
             if notice.isUnreadable {
-                Link(destination: AppConstants.schoolCalendarURL) {
-                    Text("Open the La Salle calendar")
-                        .font(.lsCaption.weight(.semibold))
-                        .foregroundStyle(Color.lsBlue)
-                        .padding(.horizontal, LS.md)
-                        .frame(height: LS.chipHeight)
-                        .background(Color.lsBlue.opacity(0.12))
-                        .clipShape(Capsule())
-                }
-                .padding(.top, LS.md)
+                CalendarLinkButton()
+                    .padding(.top, LS.md)
             }
         }
         .frame(maxWidth: 280)
+    }
+}
+
+/// "Open the La Salle calendar": blue, interactive Liquid Glass on iOS 26 and
+/// later; the tinted capsule it replaced on earlier versions, which have no
+/// glass.
+private struct CalendarLinkButton: View {
+    var body: some View {
+        if #available(iOS 26, *) {
+            Link(destination: AppConstants.schoolCalendarURL) {
+                Text("Open the La Salle calendar")
+                    .font(.lsCaption.weight(.semibold))
+                    .padding(.horizontal, LS.xs)
+            }
+            .buttonStyle(.glassProminent)
+            .tint(Color.lsBlue)
+        } else {
+            Link(destination: AppConstants.schoolCalendarURL) {
+                Text("Open the La Salle calendar")
+                    .font(.lsCaption.weight(.semibold))
+                    .foregroundStyle(Color.lsBlue)
+                    .padding(.horizontal, LS.md)
+                    .frame(height: LS.chipHeight)
+                    .background(Color.lsBlue.opacity(0.12))
+                    .clipShape(Capsule())
+            }
+        }
     }
 }
 
