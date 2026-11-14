@@ -86,23 +86,6 @@ final class CalendarUIState {
     func zoomOut() {
         withAnimation(.lsSnappy) { viewMode = .month }
     }
-    /// SF Symbol for the zoom-out toolbar button, given `zoomOutLabel`.
-    /// Static so both PhoneHeader (which only has the label string from its
-    /// config) and iPadRootView can share one mapping — they previously had
-    /// byte-identical private copies.
-    ///
-    /// The icon shows where the button goes. square.grid.month is a calendar
-    /// month's ragged grid; it's iOS 27+, so earlier systems keep the 2x2.
-    static func zoomSystemIcon(for label: String?) -> String {
-        switch label {
-        case "Month":
-            if #available(iOS 27.0, *) { return "square.grid.month" }
-            return "square.grid.2x2.fill"
-        case "Day":   return "calendar.day.timeline.leading"
-        default:      return "calendar"
-        }
-    }
-
     func zoomIn(to date: Date) {
         selectedDate = cal.startOfDay(for: date)
         // Drilling in from Month keeps the grid's existing vertical
@@ -110,19 +93,6 @@ final class CalendarUIState {
         // to "now" here would be wrong — the user picked a DAY, not a time.
         scrollIntent = .restore
         withAnimation(.lsSnappy) { viewMode = .day }
-    }
-    /// Day and Month toggle: the button always shows the other one.
-    var zoomOutLabel: String? {
-        switch viewMode {
-        case .day:   return "Month"
-        case .month: return "Day"
-        }
-    }
-    var zoomOutAction: () -> Void {
-        switch viewMode {
-        case .day:   return { self.zoomOut() }
-        case .month: return { withAnimation(.lsSnappy) { self.viewMode = .day } }
-        }
     }
 }
 

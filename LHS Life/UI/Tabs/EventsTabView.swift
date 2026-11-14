@@ -1066,6 +1066,11 @@ private struct AllDayStrip: View {
 struct WeekStrip: View {
     @Binding var selectedDate: Date
     @Environment(CalendarStore.self) private var store
+    @Environment(CalendarUIState.self) private var uiState
+
+    /// A step up from the weekday row's 11, so the row reads as a heading
+    /// (and a bigger target) rather than another row of labels.
+    private static let labelSize: CGFloat = 13
 
     private let cal = Calendar.current
     @State private var weekOffset: Int = 0
@@ -1127,12 +1132,29 @@ struct WeekStrip: View {
 
     var body: some View {
         VStack(spacing: LS.sm) {
-            Text(weekLabel(for: weekOffset))
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(Color.lsSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            // The whole row opens the month: the week on the left, the
+            // selected day's month on the right. It replaced the header's
+            // month button, which nobody could read.
+            Button { uiState.zoomOut() } label: {
+                HStack {
+                    Text(weekLabel(for: weekOffset))
+                        .foregroundStyle(Color.lsSecondary)
+                    Spacer()
+                    HStack(spacing: 2) {
+                        Text(selectedDate.formatted(.dateTime.month(.wide)))
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: Self.labelSize - 2, weight: .heavy))
+                    }
+                    .foregroundStyle(Color.lsBlue)
+                }
+                .font(.system(size: Self.labelSize, weight: .bold, design: .rounded))
                 .padding(.horizontal, LS.md)
-                .animation(.lsSnappy, value: weekOffset)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(weekLabel(for: weekOffset)), \(selectedDate.formatted(.dateTime.month(.wide)))")
+            .accessibilityHint("Shows the month")
+            .animation(.lsSnappy, value: weekOffset)
 
             TabView(selection: $weekOffset) {
                 ForEach(-52...52, id: \.self) { offset in

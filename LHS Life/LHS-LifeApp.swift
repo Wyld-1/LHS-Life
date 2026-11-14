@@ -9,6 +9,7 @@ import ActivityKit
 import BackgroundTasks
 import UIKit
 import AppIntents
+import TipKit
 
 @main
 struct LaSalle_ScheduleApp: App {
@@ -46,6 +47,12 @@ struct LaSalle_ScheduleApp: App {
         // After the iCloud pull, so a value synced from another device
         // can't land on top of the switch and undo it.
         UserSettings.shared.applyFeatureDefaultsOnce()
+
+        #if DEBUG
+        // -resetTips YES shows every tip again, for checking how they look.
+        if UserDefaults.standard.bool(forKey: "resetTips") { try? Tips.resetDatastore() }
+        #endif
+        try? Tips.configure([.displayFrequency(.immediate)])
 
         Task { @MainActor in HapticEngine.shared.prepare() }
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared

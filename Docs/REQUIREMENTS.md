@@ -113,8 +113,8 @@ A change that breaks one of these is revised before it ships.
 
 ### 3.1 Header
 - A bar across the top of every screen, text left-aligned to the content, the
-  screen's buttons on the right: the calendar zoom or Back (a spinner while a
-  page loads), plus phone and Settings on iPhone. Web tabs keep it too, so
+  screen's buttons on the right: Back in the web tabs (a spinner while a
+  page loads), plus phone, map (if on) and Settings on iPhone. Web tabs keep it too, so
   nothing moves between tabs.
 - Primary line: "22 min left", "Starts in 3 min" (passing), "School at 8:00
   AM", "Happy Friday!", "No school today", "Internship Day", and the AP exam
@@ -143,8 +143,8 @@ A change that breaks one of these is revised before it ships.
 ### 3.2 Events tab
 - Week strip over a day timeline: classes and events side by side, up to four
   overlapping columns.
-- Zoom out to month; zoom icons follow the system's SF Symbols
-  (`square.grid.month` on iOS 27).
+- Zoom out to month by tapping the week label row ("This Week ... November ›")
+  or pinching; tapping a day in the month zooms back in.
 - Schedule type shown for non-regular days.
 - A day is never just blank. A centered message (plain, never a card) says
   why: "No school" with the holiday's name, a rotating "No events today" on a

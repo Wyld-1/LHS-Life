@@ -223,9 +223,9 @@ and the app can't disagree.
 
 ```
 iPhone: PhoneLayout                         iPad: iPadRootView
-  PhoneHeader: ScheduleHeader + zoom/back,    iPadRail: next bell, tabs,
-    phone, settings                             Homework, Settings
-  PhoneTabDock: native TabView (iOS 26+)      ScheduleHeader + zoom/back over
+  PhoneHeader: ScheduleHeader + back,         iPadRail: next bell, tabs,
+    phone, map, settings                        Homework, Settings
+  PhoneTabDock: native TabView (iOS 26+)      ScheduleHeader + back over
     or custom capsule (17–25)                   the selected tab
 ```
 

@@ -187,11 +187,6 @@ struct iPadRootView: View {
 
     private var contextualToolbarButton: ToolbarButtonSpec? {
         switch selectedTab {
-        case .events:
-            return .init(
-                systemName: CalendarUIState.zoomSystemIcon(for: calendarUI.zoomOutLabel),
-                action: { calendarUI.zoomOutAction() }
-            )
         case .powerschool:
             return .init(
                 systemName: "chevron.left",

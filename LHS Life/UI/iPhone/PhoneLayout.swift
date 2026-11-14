@@ -44,8 +44,6 @@ struct PhoneLayout: View {
     /// and calendarUI live) and handed down through AppDock.
     private var headerConfig: PhoneHeaderConfig {
         PhoneHeaderConfig(
-            cycleLabel: calendarUI.zoomOutLabel,
-            onCycle: { calendarUI.zoomOutAction() },
             canGoBack: selectedTab == .powerschool ? powerschoolState.canGoBack : schoologyState.canGoBack,
             onBack: {
                 if selectedTab == .powerschool { powerschoolState.webView?.goBack() }

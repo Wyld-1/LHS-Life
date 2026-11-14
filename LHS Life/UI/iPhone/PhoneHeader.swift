@@ -3,22 +3,22 @@
 //  LHS Life
 //
 //  iPhone-only. Puts the shared ScheduleHeader on top of each tab, with the
-//  tab's buttons on its right: the contextual button (cycle in Events, back in
-//  the web tabs, none in Lunch), then map (if on), phone and Settings.
+//  tab's buttons on its right: the contextual button (back in the web tabs,
+//  none elsewhere), then phone, map (if on) and Settings. Events has no
+//  button of its own: the month name above the week strip opens the month.
 //
 //  It's a top safe-area inset, not a floating overlay, so content is laid out
 //  below it without anyone hardcoding its height.
 //
 
 import SwiftUI
+import TipKit
 
 // MARK: - Config
 
 /// The header's actions and state. Passed down from PhoneLayout through
 /// AppDock so each tab can build an identical header.
 struct PhoneHeaderConfig {
-    var cycleLabel: String? = nil
-    var onCycle: () -> Void = {}
     var canGoBack: Bool = false
     var onBack: () -> Void = {}
     /// True while the CURRENT tab's web view is mid-navigation. Drives the
@@ -40,11 +40,9 @@ struct PhoneHeader: ViewModifier {
     let tab: AppTab
     let config: PhoneHeaderConfig
 
-    /// Same per-tab contextual button as before: cycle in Events, back in the
-    /// web tabs, none in Lunch.
+    /// Back in the web tabs, none elsewhere.
     private var contextualSymbol: String? {
         switch tab {
-        case .events:                  return CalendarUIState.zoomSystemIcon(for: config.cycleLabel)
         case .powerschool, .schoology: return "chevron.left"
         default:                       return nil
         }
@@ -59,7 +57,6 @@ struct PhoneHeader: ViewModifier {
 
     private var contextualAction: () -> Void {
         switch tab {
-        case .events:                  return config.onCycle
         case .powerschool, .schoology: return config.onBack
         default:                       return {}
         }
@@ -92,12 +89,17 @@ struct PhoneHeader: ViewModifier {
                 contextualButton
 
                 LSHeaderCapsule {
+                    LSToolbarButton(systemName: "phone.fill") {
+                        ContactsTip().invalidate(reason: .actionPerformed)
+                        config.onPhone()
+                    }
+                    .accessibilityLabel("Contact")
+                    .popoverTip(ContactsTip(), arrowEdge: .top)
+                    .tipViewStyle(CompactTipStyle())
                     if settings.showMapTab {
                         LSToolbarButton(image: AppTab.map.iconName, action: config.onMap)
                             .accessibilityLabel("Campus Map")
                     }
-                    LSToolbarButton(systemName: "phone.fill", action: config.onPhone)
-                        .accessibilityLabel("Contact")
                     Button {
                         config.onSettings()
                     } label: {
