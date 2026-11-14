@@ -12,10 +12,11 @@ LHS Life is a student-built app for La Salle High School in Yakima, WA. It keeps
 | Today's bell times, only with Live Activities on | The LHS Life server, with nothing that identifies you |
 | Problem reports, when something the school can fix breaks | The LHS Life server, under a random ID |
 | What you do in PowerSchool, Schoology, and lunch ordering | Those services directly, never LHS Life |
+| Nothing when the Sports tab loads games, robotics results, and Lightning League points | Downloads only: the requests carry nothing about you |
 
 ## On your device
 
-Your school email, graduation year, classes, settings, and a saved copy of the school calendar stay on your device. If you use iCloud, your email, graduation year, and classes also sync to your other devices through your private iCloud account. Alert and Live Activity settings stay on each device.
+Your school email, graduation year, classes, settings, and saved copies of the school calendar, the sports schedule, and Lightning League points stay on your device. If you use iCloud, your email, graduation year, and classes also sync to your other devices through your private iCloud account. Alert and Live Activity settings stay on each device.
 
 ## Live Activities
 
@@ -37,6 +38,12 @@ Earlier versions also sent a random device ID, an Apple push token, and the app 
 - **Cloudflare** hosts the server. It sees each request's IP address, which the server doesn't keep, and holds request logs, which can include a report's install ID, for a few days ([privacy policy](https://www.cloudflare.com/privacypolicy/)).
 - **PowerSchool, Schoology, and lunch ordering** are their own websites shown inside the app. Your sign-in and activity go straight to them. LHS Life only darkens them in dark mode, lets you print, and fills in your school email on the Microsoft sign-in page. It never reads or stores your passwords or school data.
 - **The school calendar** comes from La Salle's public feed, with nothing about you in the request.
+- **Sports schedules and scores** come from La Salle's public athletics website ([lasallelightningathletics.com](https://www.lasallelightningathletics.com)), which also serves the team logos. The Sports tab loads it only when you open Sports or tap a game in Events.
+- **Robotics competitions and results** for La Salle's FIRST Tech Challenge team come from [FTC Scout](https://ftcscout.org), a public site of FIRST competition data.
+- **Lightning League points** come from the LHS Life server. ASB enters them; the app only reads the four totals.
+- **Live streams, directions, and other links** (like the NFHS Network, FIRST Washington, and Apple Maps) open only when you tap them, in your browser or that app.
+
+Like any website, these see your IP address when the app loads from them. LHS Life sends them nothing else.
 
 ## Permissions
 

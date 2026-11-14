@@ -320,7 +320,8 @@ private struct SaveToCalendarButton: View {
     }
 }
 
-private struct SaveButtonGlassModifier: ViewModifier {
+/// Liquid Glass for a sheet's save button; solid blue before iOS 26.
+struct SaveButtonGlassModifier: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
             content.glassEffect(.regular.interactive(), in: Capsule())

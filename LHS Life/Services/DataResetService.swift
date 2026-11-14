@@ -36,6 +36,8 @@ enum DataResetService {
         // read from. Also synchronous, so the sign-in screen is already
         // standing on an empty store by the time anyone can type into it.
         CalendarStore.shared.clearAll()
+        SportsStore.shared.clearCache()
+        LeagueStore.shared.clearCache()
 
         // Widgets hold their own rendered timelines and would otherwise keep
         // showing the cleared schedule until their next scheduled refresh.

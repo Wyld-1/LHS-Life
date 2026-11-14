@@ -9,7 +9,7 @@
 //  iOS 26+  — System TabView with liquid glass bar.
 //             Apple builds and owns the chrome. We just declare tabs.
 //             .tabBarMinimizeBehavior(.onScrollDown) collapses it on scroll.
-//             Custom asset icons use Label("Title", image: "asset-name").
+//             Each tab's icon comes from AppTab.label.
 //
 //  iOS 17–25 — Our custom frosted-glass capsule, bottom-left anchored.
 //              Opacity-switches content. Identical buttons, different material.
@@ -24,8 +24,7 @@ struct AppDock: View {
     let lunchState:       EmbeddedWebState
     let powerschoolState: EmbeddedWebState
     let schoologyState:   EmbeddedWebState
-    var toolbarConfig: PhoneToolbarConfig = PhoneToolbarConfig()
-    var mapResetToken: Int = 0
+    var headerConfig: PhoneHeaderConfig = PhoneHeaderConfig()
     var onSameTabTap: (AppTab) -> Void = { _ in }
     var onHomeworkTap: () -> Void = {}
 
@@ -37,8 +36,7 @@ struct AppDock: View {
                 lunchState: lunchState,
                 powerschoolState: powerschoolState,
                 schoologyState: schoologyState,
-                toolbarConfig: toolbarConfig,
-                mapResetToken: mapResetToken,
+                headerConfig: headerConfig,
                 onSameTabTap: onSameTabTap,
                 onHomeworkTap: onHomeworkTap
             )
@@ -49,8 +47,7 @@ struct AppDock: View {
                 lunchState: lunchState,
                 powerschoolState: powerschoolState,
                 schoologyState: schoologyState,
-                toolbarConfig: toolbarConfig,
-                mapResetToken: mapResetToken,
+                headerConfig: headerConfig,
                 onSameTabTap: onSameTabTap,
                 onHomeworkTap: onHomeworkTap
             )
@@ -64,12 +61,10 @@ struct AppDock: View {
 private struct SystemTabDock: View {
     @Binding var selectedTab: AppTab
     @Environment(CalendarUIState.self) private var uiState
-    @Environment(UserSettings.self) private var settings
     let lunchState:       EmbeddedWebState
     let powerschoolState: EmbeddedWebState
     let schoologyState:   EmbeddedWebState
-    var toolbarConfig: PhoneToolbarConfig = PhoneToolbarConfig()
-    var mapResetToken: Int = 0
+    var headerConfig: PhoneHeaderConfig = PhoneHeaderConfig()
     var onSameTabTap: (AppTab) -> Void = { _ in }
     var onHomeworkTap: () -> Void = {}
 
@@ -93,29 +88,33 @@ private struct SystemTabDock: View {
 
     var body: some View {
         TabView(selection: selection) {
-            Tab(AppTab.events.title, systemImage: AppTab.events.iconName, value: AppTab.events) {
+            Tab(value: AppTab.events) {
                 EventsTabView()
-                    .phoneToolbar(tab: .events, config: toolbarConfig)
+                    .phoneHeader(tab: .events, config: headerConfig)
+            } label: {
+                AppTab.events.label
             }
-            if settings.showMapTab {
-                Tab(AppTab.map.title, systemImage: AppTab.map.iconName, value: AppTab.map) {
-                    MapTabView(resetToken: mapResetToken)
-                        .phoneToolbar(tab: .map, config: toolbarConfig)
-                }
+            Tab(value: AppTab.sports) {
+                SportsTabView()
+                    .phoneHeader(tab: .sports, config: headerConfig)
+            } label: {
+                AppTab.sports.label
             }
-            Tab(AppTab.lunch.title, systemImage: AppTab.lunch.iconName, value: AppTab.lunch) {
+            Tab(value: AppTab.lunch) {
                 LunchTabView(webState: lunchState)
-                    .phoneToolbar(tab: .lunch, config: toolbarConfig)
+                    .phoneHeader(tab: .lunch, config: headerConfig)
+            } label: {
+                AppTab.lunch.label
             }
             Tab(value: AppTab.powerschool) {
                 PowerSchoolTabView(webState: powerschoolState)
-                    .phoneToolbar(tab: .powerschool, config: toolbarConfig)
+                    .phoneHeader(tab: .powerschool, config: headerConfig)
             } label: {
                 AppTab.powerschool.label
             }
             Tab(value: AppTab.schoology) {
                 SchoologyTabView(webState: schoologyState)
-                    .phoneToolbar(tab: .schoology, config: toolbarConfig)
+                    .phoneHeader(tab: .schoology, config: headerConfig)
             } label: {
                 AppTab.schoology.label
             }
@@ -142,63 +141,50 @@ private struct HomeworkAccessory: View {
         Button {
             action()
         } label: {
-            HStack(spacing: LS.xs) {
-                Image(systemName: "checklist")
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                Text("Add Homework")
-                    .font(.lsHeadline)
-            }
-            .foregroundStyle(Color.lsPrimary)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+            // Words only: the bar is the one full-width button on screen, so
+            // an icon added nothing but a fifth glyph style beside the tabs.
+            Text("Add Homework")
+                .font(.lsHeadline)
+                .foregroundStyle(Color.lsPrimary)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
 }
 
-
 private struct LegacyTabDock: View {
-    @Environment(UserSettings.self) private var settings
     @Binding var selectedTab: AppTab
     let lunchState:       EmbeddedWebState
     let powerschoolState: EmbeddedWebState
     let schoologyState:   EmbeddedWebState
-    var toolbarConfig: PhoneToolbarConfig = PhoneToolbarConfig()
-    var mapResetToken: Int = 0
+    var headerConfig: PhoneHeaderConfig = PhoneHeaderConfig()
     var onSameTabTap: (AppTab) -> Void = { _ in }
     var onHomeworkTap: () -> Void = {}
-
-    private var tabs: [AppTab] { AppTab.dockTabs(showMap: settings.showMapTab) }
 
     var body: some View {
         ZStack {
             // Content — all always mounted so web views stay alive
             EventsTabView()
-                .phoneToolbar(tab: .events, config: toolbarConfig)
+                .phoneHeader(tab: .events, config: headerConfig)
                 .opacity(selectedTab == .events      ? 1 : 0)
                 .allowsHitTesting(selectedTab == .events)
-            // Map is the one exception to "always mounted": it's gated on the
-            // same settings.showMapTab the iOS 26 Tab and the iPad sidebar row
-            // use, and it holds no web session that would be expensive to
-            // rebuild, so mounting on demand costs nothing.
-            if settings.showMapTab {
-                MapTabView(resetToken: mapResetToken)
-                    .phoneToolbar(tab: .map, config: toolbarConfig)
-                    .opacity(selectedTab == .map     ? 1 : 0)
-                    .allowsHitTesting(selectedTab == .map)
-            }
             LunchTabView(webState: lunchState)
-                .phoneToolbar(tab: .lunch, config: toolbarConfig)
+                .phoneHeader(tab: .lunch, config: headerConfig)
                 .opacity(selectedTab == .lunch       ? 1 : 0)
                 .allowsHitTesting(selectedTab == .lunch)
             PowerSchoolTabView(webState: powerschoolState)
-                .phoneToolbar(tab: .powerschool, config: toolbarConfig)
+                .phoneHeader(tab: .powerschool, config: headerConfig)
                 .opacity(selectedTab == .powerschool ? 1 : 0)
                 .allowsHitTesting(selectedTab == .powerschool)
             SchoologyTabView(webState: schoologyState)
-                .phoneToolbar(tab: .schoology, config: toolbarConfig)
+                .phoneHeader(tab: .schoology, config: headerConfig)
                 .opacity(selectedTab == .schoology   ? 1 : 0)
                 .allowsHitTesting(selectedTab == .schoology)
+            SportsTabView()
+                .phoneHeader(tab: .sports, config: headerConfig)
+                .opacity(selectedTab == .sports      ? 1 : 0)
+                .allowsHitTesting(selectedTab == .sports)
 
             // Dock + homework button share ONE row, so they cannot drift
             // vertically relative to each other — they resolve to the same
@@ -210,7 +196,7 @@ private struct LegacyTabDock: View {
                 Spacer()
                 HStack(alignment: .center, spacing: LS.sm) {
                     LegacyDockBar(
-                        tabs: tabs,
+                        tabs: AppTab.phoneTabs,
                         selectedTab: $selectedTab,
                         onSameTabTap: onSameTabTap
                     )
@@ -227,13 +213,6 @@ private struct LegacyTabDock: View {
             .ignoresSafeArea(edges: .bottom)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onChange(of: settings.showMapTab) { _, shown in
-            // Turning Map off while standing on it would otherwise strand the
-            // user on an unmounted tab with no way back.
-            if !shown && selectedTab == .map {
-                withAnimation(.lsSnappy) { selectedTab = .events }
-            }
-        }
     }
 }
 
@@ -304,11 +283,11 @@ private struct LegacyDockButton: View {
                             .resizable()
                             .renderingMode(.template)
                             .aspectRatio(contentMode: .fit)
-                            .frame(width: 20, height: 20)
+                            .frame(width: 26, height: 26)
                     } else {
                         Image(systemName: tab.iconName)
                             .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
-                            .frame(height: 20)
+                            .frame(height: 26)
                     }
                 }
                 .foregroundStyle(isSelected ? Color.lsBlue : Color.lsSecondary)

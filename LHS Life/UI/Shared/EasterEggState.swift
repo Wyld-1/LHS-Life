@@ -4,11 +4,10 @@
 //
 //  Shared observable state + quote pool for the easter egg.
 //
-//  WHY THIS EXISTS — each tab has its own NavigationStack, and each
-//  NavigationStack instantiates its own ScheduleHeaderPill with independent
+//  WHY THIS EXISTS — each tab builds its own ScheduleHeader with independent
 //  @State. Without shared state, the easter egg activates on one tab and the
 //  others know nothing about it. Lifting into @Observable means one instance
-//  drives all four pills and the full-screen overlay identically.
+//  drives every header and the full-screen overlay identically.
 //
 
 import SwiftUI

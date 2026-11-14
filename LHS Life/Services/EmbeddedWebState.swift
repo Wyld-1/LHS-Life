@@ -317,7 +317,6 @@ final class EmbeddedWebState: NSObject {
         // the frame the instant it's applied (confirmed on device), which made
         // the first page load into a 0×0 viewport.
         webView = wv
-        Self.applyObscuredInsets(to: wv)
         isLoading = true
         wv.load(URLRequest(url: url))
     }
@@ -344,59 +343,6 @@ final class EmbeddedWebState: NSObject {
                 print("[EmbeddedWebState] appearance update JS error: \(error)")
             }
         }
-    }
-
-    /// The height of app chrome covering the top of the web view.
-    ///
-    /// iPhone: the floating toolbar overlays the content, so the web view must
-    /// know that band is obscured.
-    /// iPad: the NavigationSplitView detail column already lays the web view out
-    /// BELOW its nav bar — nothing overlaps it — so the inset is zero. Applying
-    /// the iPhone value there was what created the dead scroll band at the top of
-    /// the iPad detail pane.
-    private static var topObscuredInset: CGFloat {
-        UIDevice.current.userInterfaceIdiom == .pad ? 0 : LS.contentTopInset
-    }
-
-    /// Tells WebKit which part of the view is covered by app chrome, using the
-    /// framework's own mechanism instead of scrollView.contentInset.
-    ///
-    /// WHY NOT contentInset: WKWebView derives its layout viewport from its
-    /// FRAME and ignores scrollView.contentInset entirely. Setting contentInset
-    /// therefore creates a region WebKit doesn't know about — its contentSize
-    /// stays inflated by exactly the inset height, which is the dead band you can
-    /// scroll into on iPad, and its notion of "scrolled to top" (offset 0)
-    /// permanently disagrees with ours (offset -inset). Every correction site we
-    /// had — applyInsets, correctScrollPosition's double-fire, the updateUIView
-    /// re-snap — existed to paper over that disagreement after the fact, and none
-    /// could win, because WebKit re-derives position from its own model on every
-    /// reflow.
-    ///
-    /// obscuredContentInsets (iOS 26+) adjusts the layout viewport itself, so
-    /// WebKit positions content correctly from first layout and keeps it correct
-    /// across reflows, rotation and scroll restoration. Content still scrolls
-    /// visually behind the toolbar; there is simply no phantom scrollable space.
-    /// setMinimumViewportInset/maximumViewportInset (iOS 16+) is the older
-    /// spelling of the same idea for the pre-26 LegacyTabDock path.
-    @MainActor
-    static func applyObscuredInsets(to wv: WKWebView) {
-        let top = topObscuredInset
-        let insets = UIEdgeInsets(top: top, left: 0, bottom: 0, right: 0)
-        if #available(iOS 26, *) {
-            wv.obscuredContentInsets = insets
-        } else {
-            wv.setMinimumViewportInset(insets, maximumViewportInset: insets)
-        }
-        // Scroll indicators are separate — obscuredContentInsets governs content
-        // layout, not indicator geometry, so the bar would otherwise run under
-        // the toolbar.
-        wv.scrollView.verticalScrollIndicatorInsets = insets
-    }
-
-    @MainActor
-    func refreshObscuredInsets() {
-        guard let wv = webView else { return }
-        Self.applyObscuredInsets(to: wv)
     }
 
     @MainActor
@@ -535,15 +481,10 @@ struct EmbeddedWebView: View {
             ZStack(alignment: .top) {
                 if let wv = webState.webView {
                     WebViewRepresentable(webView: wv, size: geo.size)
-                        .ignoresSafeArea(edges: [.top, .bottom])
+                        .ignoresSafeArea(edges: .bottom)
                         .onAppear {
-                            // Insets are set once in initialize(), before load(),
-                            // and owned by WebKit thereafter. Re-applied here only
-                            // to cover an idiom change across a remount (iPad
-                            // multitasking); it is idempotent, not a correction.
-                            webState.refreshObscuredInsets()
                             // Tabs that aren't currently selected get fully
-                            // unmounted by the native TabView/NavigationSplitView
+                            // unmounted by the native TabView or the iPad layout
                             // switch — not just hidden — so .onChange(of:
                             // colorScheme) below never fires for them while
                             // backgrounded, and remounting doesn't retroactively
@@ -557,9 +498,9 @@ struct EmbeddedWebView: View {
 
                 // No loading cover, first load included.
                 //
-                // Progress is reported by the toolbar instead: the back button
+                // Progress is reported by the header instead: the back button
                 // becomes a spinner while a page is in flight, on iPhone and
-                // iPad alike (PhoneToolbar, iPadRootView.isWebTabLoading).
+                // iPad alike (PhoneHeader, iPadRootView.isWebTabLoading).
                 // That was already true for every navigation AFTER the first
                 // one; the first load kept an opaque full-screen cover, which
                 // on iPad is a lot of screen to black out while the chrome
@@ -571,7 +512,7 @@ struct EmbeddedWebView: View {
                 // an error is a dead end rather than a wait.
 
                 if let error = webState.loadError {
-                    Color.lsBackground.ignoresSafeArea(edges: [.top, .bottom])
+                    Color.lsBackground.ignoresSafeArea(edges: .bottom)
                     VStack(spacing: LS.md) {
                         Image(systemName: "wifi.slash")
                             .font(.system(size: 44))
@@ -596,7 +537,7 @@ struct EmbeddedWebView: View {
             }
         }
         .background(Color.lsBackground)
-        .ignoresSafeArea(edges: [.top, .bottom])
+        .ignoresSafeArea(edges: .bottom)
         .animation(.lsFade, value: webState.isLoading)
         .animation(.lsFade, value: webState.isReady)
         .onChange(of: colorScheme) { _, newValue in
@@ -604,7 +545,7 @@ struct EmbeddedWebView: View {
         }
         .overlay(alignment: .top) {
             if webState.isDownloading {
-                // Sits below the toolbar rather than centered — a download
+                // Sits at the top rather than centered — a download
                 // is a background event the person doesn't need to stop and
                 // watch, unlike the full-screen spinner on first load.
                 HStack(spacing: 8) {
@@ -616,7 +557,7 @@ struct EmbeddedWebView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(Color.black.opacity(0.7), in: Capsule())
-                .padding(.top, LS.contentTopInset + LS.sm)
+                .padding(.top, LS.sm)
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }

@@ -48,7 +48,6 @@ struct EventsTabView: View {
             switch uiState.viewMode {
             case .day:   DayView()
             case .month: MonthView()
-            case .year:  YearView()
             }
         }
         .simultaneousGesture(
@@ -57,11 +56,7 @@ struct EventsTabView: View {
                     if scale < 0.85 { uiState.zoomOut() }
                     else if scale > 1.15 {
                         withAnimation(.lsSnappy) {
-                            switch uiState.viewMode {
-                            case .year:  uiState.viewMode = .month
-                            case .month: uiState.viewMode = .day
-                            case .day:   break
-                            }
+                            if uiState.viewMode == .month { uiState.viewMode = .day }
                         }
                     }
                 }
@@ -186,17 +181,16 @@ private struct DayView: View {
             ZStack {
             VStack(spacing: 0) {
                 // Fixed header
-                // Dynamic spacing tried and failed: Color.clear.frame(height: geo.safeAreaInsets.top)
-                Color.clear.frame(height: LS.contentTopInset)
                 WeekStrip(selectedDate: Binding(
                     get: { uiState.selectedDate },
                     set: { uiState.selectedDate = $0 }
                 ))
+                    .padding(.top, LS.sm)
                     .padding(.bottom, LS.xs)
 
                 // All-day strip — collapses when empty
                 AllDayStrip(store: store, date: uiState.selectedDate, columnWidth: geo.size.width - Grid.gutterWidth) { detail in
-                    selectedDetail = detail
+                    open(detail)
                 }
 
                 ScrollViewReader { proxy in
@@ -241,7 +235,7 @@ private struct DayView: View {
                                                 store:    store,
                                                 settings: settings,
                                                 width:    columnWidth,
-                                                onSelect: { detail in selectedDetail = detail }
+                                                onSelect: { detail in open(detail) }
                                             )
                                             .id(offset)
                                             .containerRelativeFrame(.horizontal)
@@ -362,9 +356,31 @@ private struct DayView: View {
 
             }
         }
-        .ignoresSafeArea(edges: .top)
         .sheet(item: $selectedDetail) { detail in
             EventDetailSheet(item: detail)
+        }
+    }
+
+    /// A game on the athletics schedule opens its details in the Sports tab;
+    /// anything else opens here. The schedule loads on the first game tapped
+    /// if the Sports tab hasn't loaded it yet.
+    private func open(_ detail: EventDetailItem) {
+        guard case .schoolEvent(let event) = detail,
+              GameEventMatcher.mightBeGame(event) || CalendarGames.game(from: event) != nil else {
+            selectedDetail = detail
+            return
+        }
+        Task {
+            let sports = SportsStore.shared
+            if sports.snapshot == nil { await sports.loadIfNeeded() }
+            // The site's game, or else the calendar entry as a game of its own.
+            guard let id = GameEventMatcher.game(for: event, in: sports.games)?.id
+                    ?? CalendarGames.game(from: event)?.id else {
+                selectedDetail = detail
+                return
+            }
+            sports.pendingGameID = id
+            AppNavigationCoordinator.shared.pendingTab = .sports
         }
     }
 }
@@ -720,61 +736,72 @@ private struct DayColumn: View {
     /// exactly on the current time. Must comfortably fit the "Now" pill.
     private static let nowRowHeight: CGFloat = 16
 
+    /// The period and event blocks, or only the glows they cast. Called twice
+    /// with identical layout, so each glow sits exactly under its block.
+    @ViewBuilder
+    private func blocks(glowOnly: Bool) -> some View {
+        // Period blocks — narrowed to one column when timed events run
+        // alongside, matching however many columns those events use.
+        ForEach(visiblePeriods, id: \.period.id) { item in
+            let sharedCols = layoutEvents
+                .filter { ev in
+                    ev.col > 0 &&
+                    ev.event.startDate < item.end &&
+                    ev.event.endDate > item.start
+                }
+                .map(\.totalCols)
+                .max()
+            let effectiveWidth = sharedCols.map { (width - LS.sm) / CGFloat($0) - LS.sm / 2 } ?? width
+            PeriodBlock(
+                period:   item.period,
+                start:    item.start,
+                end:      item.end,
+                date:     date,
+                now:      now,
+                isToday:  isToday,
+                settings: settings,
+                glowOnly: glowOnly,
+                onTap: {
+                    onSelect(.period(
+                        item.period,
+                        config: ScheduleEngine.periodNumber(from: item.period.name)
+                            .flatMap { settings.config(for: $0) },
+                        start: item.start,
+                        end: item.end,
+                        scheduleLabel: schedule?.scheduleType.scheduleLabel ?? "schedule"
+                    ))
+                }
+            )
+            .padding(.leading, 4)
+            .padding(.trailing, LS.sm)
+            .frame(width: effectiveWidth)
+            .offset(y: Grid.y(for: item.start, on: date))
+        }
+
+        // Timed event blocks with overlap layout
+        ForEach(layoutEvents, id: \.event.id) { item in
+            let colWidth = (width - LS.sm) / CGFloat(item.totalCols)
+            let rawOffset = CGFloat(item.col) * colWidth + (item.col > 0 ? 2 : 4)
+            let blockWidth = colWidth - (item.col > 0 ? 2 : 0)
+            // Defensive clamp. Nothing in layoutEvents should produce an
+            // offset past the column edge now that columns are capped,
+            // but a stray sliver rendered off the right edge is exactly
+            // the failure this prevents, and it costs one max/min.
+            let xOffset = min(max(rawOffset, 0), max(0, width - blockWidth))
+            EventBlock(event: item.event, glowOnly: glowOnly, onTap: { onSelect(.schoolEvent(item.event)) })
+                .frame(width: blockWidth)
+                .offset(x: xOffset, y: Grid.y(for: item.event.startDate, on: date))
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.clear.frame(width: width, height: Grid.totalHeight)
 
-            // Period blocks — narrowed to one column when timed events run
-            // alongside, matching however many columns those events use.
-            ForEach(visiblePeriods, id: \.period.id) { item in
-                let sharedCols = layoutEvents
-                    .filter { ev in
-                        ev.col > 0 &&
-                        ev.event.startDate < item.end &&
-                        ev.event.endDate > item.start
-                    }
-                    .map(\.totalCols)
-                    .max()
-                let effectiveWidth = sharedCols.map { (width - LS.sm) / CGFloat($0) - LS.sm / 2 } ?? width
-                PeriodBlock(
-                    period:   item.period,
-                    start:    item.start,
-                    end:      item.end,
-                    date:     date,
-                    now:      now,
-                    isToday:  isToday,
-                    settings: settings,
-                    onTap: {
-                        onSelect(.period(
-                            item.period,
-                            config: ScheduleEngine.periodNumber(from: item.period.name)
-                                .flatMap { settings.config(for: $0) },
-                            start: item.start,
-                            end: item.end,
-                            scheduleLabel: schedule?.scheduleType.scheduleLabel ?? "schedule"
-                        ))
-                    }
-                )
-                .padding(.leading, 4)
-                .padding(.trailing, LS.sm)
-                .frame(width: effectiveWidth)
-                .offset(y: Grid.y(for: item.start, on: date))
-            }
-
-            // Timed event blocks with overlap layout
-            ForEach(layoutEvents, id: \.event.id) { item in
-                let colWidth = (width - LS.sm) / CGFloat(item.totalCols)
-                let rawOffset = CGFloat(item.col) * colWidth + (item.col > 0 ? 2 : 4)
-                let blockWidth = colWidth - (item.col > 0 ? 2 : 0)
-                // Defensive clamp. Nothing in layoutEvents should produce an
-                // offset past the column edge now that columns are capped,
-                // but a stray sliver rendered off the right edge is exactly
-                // the failure this prevents, and it costs one max/min.
-                let xOffset = min(max(rawOffset, 0), max(0, width - blockWidth))
-                EventBlock(event: item.event, onTap: { onSelect(.schoolEvent(item.event)) })
-                    .frame(width: blockWidth)
-                    .offset(x: xOffset, y: Grid.y(for: item.event.startDate, on: date))
-            }
+            // Every glow first, then every block: plates at one height, so
+            // light falls on the page and never across a neighboring card.
+            blocks(glowOnly: true)
+            blocks(glowOnly: false)
 
             // Time scrubber — line with a "Now" capsule at the trailing
             // end. Line and capsule share one HStack so they vertically
@@ -796,19 +823,22 @@ private struct DayColumn: View {
             if isToday {
                 HStack(spacing: -4) {
                     Capsule()
-                        .fill(Color.lsDestructive)
+                        .fill(Color.lsSlash)
                         .frame(maxWidth: .infinity)
                         .frame(height: 3)
                     Text("Now")
                         .font(.system(size: 9, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(.black)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.lsDestructive)
-                        .clipShape(Capsule())
+                        .padding(.horizontal, 2)
+                        .background(Color.lsSlash, in: LSSlant())
                 }
                 .padding(.trailing, LS.sm)
-                .shadow(color: Color.lsDestructive, radius: 2)
+                // Gold is "time" across the app (selected day, today, the
+                // header's progress bar). The black shadow keeps it readable
+                // where it crosses a yellow period block.
+                .shadow(color: .black.opacity(0.55), radius: 2)
                 .frame(width: width, height: Self.nowRowHeight, alignment: .leading)
                 .offset(y: Grid.y(for: now, on: date) - Self.nowRowHeight / 2)
                 .animation(.linear(duration: 1), value: now)
@@ -836,6 +866,8 @@ private struct PeriodBlock: View {
     let now: Date
     let isToday: Bool
     let settings: UserSettings
+    /// Draw only the light this block casts. See LSBlockGlow.
+    var glowOnly = false
     let onTap: () -> Void
 
     private var blockHeight: CGFloat {
@@ -866,6 +898,14 @@ private struct PeriodBlock: View {
     }
 
     var body: some View {
+        if glowOnly {
+            LSBlockGlow(color: color).frame(height: blockHeight)
+        } else {
+            block
+        }
+    }
+
+    private var block: some View {
         Button(action: onTap) {
             HStack(spacing: 0) {
                 // Short slots get a dot instead of a capsule — a 4×3pt sliver
@@ -899,14 +939,9 @@ private struct PeriodBlock: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: blockHeight)
-            // Height drives the constant-rate ramp — a 50-min period barely
-            // moves off blockFillTop, so seven of them stacked read as a set
-            // rather than as seven competing gradients.
-            //
-            // stroke: false — no hairline on any block in the grid now.
-            .lsBlockSurface(color, height: blockHeight, stroke: false)
+            .lsBlockSurface()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LSBlockPressStyle(color: color))
     }
 }
 
@@ -914,6 +949,8 @@ private struct PeriodBlock: View {
 
 private struct EventBlock: View {
     let event: SchoolEvent
+    /// Draw only the light this block casts. See LSBlockGlow.
+    var glowOnly = false
     let onTap: () -> Void
 
     private var blockHeight: CGFloat {
@@ -930,6 +967,16 @@ private struct EventBlock: View {
     }
 
     var body: some View {
+        if glowOnly {
+            LSBlockGlow(color: color)
+                .frame(height: blockHeight)
+                .padding(.trailing, 2)
+        } else {
+            block
+        }
+    }
+
+    private var block: some View {
         Button(action: onTap) {
             // Top-aligned: in a tall block (a 9–3 blood drive) a centred title
             // sat in the middle of the afternoon, on top of whatever shorter
@@ -951,20 +998,17 @@ private struct EventBlock: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: blockHeight)
-            // stroke: false — events carry no hairline. The chromatic shadow
-            // separates them from the canvas, and dropping the border is what
-            // stops a busy day reading as a stack of outlined boxes.
-            .lsBlockSurface(color, height: blockHeight, stroke: false)
-            .lsTintShadow(color, opacity: 0.22)
-            .padding(.trailing, 2)
+            .lsBlockSurface()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(LSBlockPressStyle(color: color))
+        .padding(.trailing, 2)
     }
 }
 
 // MARK: - All-Day Strip
 
 private struct AllDayStrip: View {
+    @Environment(\.colorScheme) private var scheme
     let store: CalendarStore
     let date: Date
     let columnWidth: CGFloat
@@ -990,12 +1034,13 @@ private struct AllDayStrip: View {
                         let c = color(for: event)
                         Text(event.title)
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .foregroundStyle(c)
+                            .foregroundStyle(c.lsReadableText(in: scheme))
                             .lineLimit(1)
                             .padding(.horizontal, LS.sm)
                             .padding(.vertical, 5)
-                            .lsBlockSurface(c, cornerRadius: LS.radiusSm, stroke: false)
-                            .lsTintShadow(c, opacity: 0.22)
+                            // Solid: an all-day event is the day's headline.
+                            .background(c, in: RoundedRectangle(cornerRadius: LS.radiusSm, style: .continuous))
+                            .lsBlockGlow(c)
                             .contentShape(Rectangle())
                             .highPriorityGesture(
                                 TapGesture().onEnded {
@@ -1188,53 +1233,28 @@ private struct DayChip: View {
         VStack(spacing: 4) {
             Text(dayName)
                 .font(.lsLabel)
-                .foregroundStyle(isSelected ? Color.lsBlue : Color.lsTertiary)
+                .foregroundStyle(isSelected ? Color.lsPrimary : Color.lsTertiary)
             ZStack {
                 // Recessed, not raised: the day chips sit IN the strip while
                 // the event blocks float above the grid. Two different depth
                 // languages, so they don't compete.
-                if isSelected {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.lsBlue.opacity(0.94),
-                                    Color.lsBlue
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: 30, height: 30)
-                        .lsRecessedCircle()
-                } else if isToday {
-                    Circle()
-                        .fill(Color.lsBlue.opacity(0.10))
-                        .frame(width: 30, height: 30)
-                        .lsRecessedCircle(strength: 0.6)
-                        .overlay {
-                            Circle()
-                                .strokeBorder(Color.lsBlue, lineWidth: 1.5)
-                                .frame(width: 30, height: 30)
-                        }
-                }
+                LSDayMark(isSelected: isSelected, isToday: isToday, height: 30)
                 Text(dayNum)
                     .font(.system(size: 15,
                                   weight: isToday || isSelected ? .bold : .regular,
                                   design: .rounded))
                     .foregroundStyle(
-                        isSelected ? .white :
-                        isToday    ? Color.lsBlue :
+                        isSelected ? .black :
                         isWeekend || isHoliday ? Color.lsSecondary :
                                      Color.lsPrimary
                     )
             }
-            // Reserve the circle's footprint whether or not one is drawn.
+            // Reserve the mark's footprint whether or not one is drawn.
             // Without this the ZStack collapses to the text height on
             // unselected days and inflates to 30pt on the selected one, so
             // selecting a day shoved the weekday labels and the rest of the
             // column around it.
-            .frame(width: 30, height: 30)
+            .frame(width: 38, height: 30)
         }
         .padding(.vertical, LS.xs)
     }
@@ -1244,31 +1264,6 @@ private struct DayChip: View {
     }
     private var dayNum: String {
         let f = DateFormatter(); f.dateFormat = "d"; return f.string(from: date)
-    }
-}
-
-// MARK: - Segmented Pill
-
-private struct SegmentedPill: View {
-    let colors: [Color]
-    let width: CGFloat
-    let height: CGFloat
-
-    var body: some View {
-        HStack(spacing: 1) {
-            ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
-                // Slight vertical gradient. At 5pt tall this is barely
-                // perceptible individually, but across a month grid it stops
-                // the pills reading as flat printed dashes.
-                LinearGradient(
-                    colors: [color, color.opacity(0.85)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            }
-        }
-        .frame(width: width, height: height)
-        .clipShape(Capsule())
     }
 }
 
@@ -1304,7 +1299,7 @@ private struct MonthView: View {
     var body: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
-                Color.clear.frame(height: LS.contentTopInset)
+                Color.clear.frame(height: LS.sm)
 
                 // Weekday header lifted OUT of MonthGrid and pinned here, the
                 // way Apple Calendar does it — one row for the whole view
@@ -1330,7 +1325,6 @@ private struct MonthView: View {
                             ForEach(monthRange, id: \.self) { offset in
                                 MonthGrid(
                                     firstOfMonth: firstOfMonth(offset: offset),
-                                    selectedDate: uiState.selectedDate,
                                     store: store,
                                     onTap: { date in uiState.zoomIn(to: date) }
                                 )
@@ -1347,7 +1341,6 @@ private struct MonthView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color.lsBackground)
         }
-        .ignoresSafeArea(edges: .top)
     }
 
     private static let weekdayLabels = ["S", "M", "T", "W", "T", "F", "S"]
@@ -1357,12 +1350,13 @@ private struct MonthView: View {
 
 private struct MonthGrid: View {
     let firstOfMonth: Date
-    let selectedDate: Date
     let store: CalendarStore
     let onTap: (Date) -> Void
 
     private let cal = Calendar.current
-    private let today = Calendar.current.startOfDay(for: Date())
+    // DebugClock, as in DayChip: identical in normal use, and it keeps
+    // today's mark on the right day under a -demoClock recording.
+    private var today: Date { Calendar.current.startOfDay(for: DebugClock.shared.now) }
 
     private var monthTitle: String {
         let f = DateFormatter()
@@ -1423,7 +1417,6 @@ private struct MonthGrid: View {
                         if let day {
                             MonthDayCell(
                                 date: day,
-                                isSelected: cal.isDate(day, inSameDayAs: selectedDate),
                                 isToday: cal.isDate(day, inSameDayAs: today),
                                 summary: store.summary(for: DateFormatter.isoDay.string(from: day)),
                                 isHoliday: store.isHoliday(dayKey: DateFormatter.isoDay.string(from: day)),
@@ -1448,7 +1441,7 @@ private struct MonthGrid: View {
 
 private struct MonthDayCell: View {
     let date: Date
-    let isSelected: Bool
+    /// Month view has no selection, so only today is marked: a filled slant.
     let isToday: Bool
     let summary: DaySummary
     /// A posted day off, grayed like a weekend.
@@ -1461,59 +1454,40 @@ private struct MonthDayCell: View {
         return wd == 1 || wd == 7
     }
 
+    private static func markerWidth(for count: Int) -> CGFloat {
+        // 10 pt per event, except one, which is 12 so it reads as a small
+        // capsule rather than a dot.
+        count == 1 ? 12 : CGFloat(min(count, 4)) * 10
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             ZStack {
-                if isSelected {
-                    Circle()
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color.lsBlue.opacity(0.94),
-                                    Color.lsBlue
-                                ],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )
-                        )
-                        .frame(width: 32, height: 32)
-                        .lsRecessedCircle()
-                } else if isToday {
-                    Circle()
-                        .fill(Color.lsBlue.opacity(0.10))
-                        .frame(width: 32, height: 32)
-                        .lsRecessedCircle(strength: 0.6)
-                        .overlay {
-                            Circle()
-                                .strokeBorder(Color.lsBlue, lineWidth: 1.5)
-                                .frame(width: 32, height: 32)
-                        }
-                }
+                LSDayMark(isSelected: isToday, isToday: false, height: 32)
                 Text("\(cal.component(.day, from: date))")
                     .font(.system(size: 17,
-                                  weight: isToday || isSelected ? .bold : .regular,
+                                  weight: isToday ? .bold : .regular,
                                   design: .rounded))
                     .foregroundStyle(
-                        isSelected ? .white :
-                        isToday    ? Color.lsBlue :
+                        isToday ? .black :
                         isWeekend || isHoliday ? Color.lsSecondary :
                                      Color.lsPrimary
                     )
             }
             // Fixed footprint — same reason as the week strip's DayChip: the
-            // circle must not change the cell's internal layout, or selecting
-            // a day pushes its summary pill down relative to its neighbours'.
-            .frame(width: 32, height: 32)
+            // mark must not change the cell's internal layout, or today's
+            // marker would sit lower than its neighbours'.
+            .frame(width: 40, height: 32)
 
             // Segmented pill — collapses when no events
-            if !summary.isEmpty {
-                SegmentedPill(
-                    colors: summary.pillColors,
-                    width: summary.pillColors.count == 1 ? 22 : CGFloat(summary.pillColors.count) * 11,
-                    height: 5
-                )
+            // One blue bar whose length counts the day's events: 1, 2, 3, 4+.
+            // It replaced a color per category that nobody had learned.
+            if summary.eventCount > 0 {
+                Capsule()
+                    .fill(Color.lsBlue)
+                    .frame(width: Self.markerWidth(for: summary.eventCount), height: 7)
             } else {
-                Color.clear.frame(height: 5)
+                Color.clear.frame(height: 7)
             }
         }
         .padding(.vertical, LS.sm)
@@ -1522,187 +1496,6 @@ private struct MonthDayCell: View {
         .onTapGesture {
             HapticEngine.shared.tick()
             onTap()
-        }
-    }
-}
-
-// MARK: - Year View
-
-private struct YearView: View {
-    @Environment(CalendarStore.self)   private var store
-    @Environment(CalendarUIState.self) private var uiState
-
-    private let cal   = Calendar.current
-    private let today = Calendar.current.startOfDay(for: Date())
-    private let yearRange = -3...3
-
-    private func year(for offset: Int) -> Int {
-        cal.component(.year, from: today) + offset
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            VStack(spacing: 0) {
-                Color.clear.frame(height: LS.contentTopInset)
-
-                ScrollViewReader { proxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(spacing: LS.xl) {
-                            ForEach(yearRange, id: \.self) { offset in
-                                YearGrid(year: year(for: offset),
-                                         store: store,
-                                         availableWidth: geo.size.width) { date in
-                                    uiState.zoomIn(to: date)
-                                }
-                                .id(offset)
-                            }
-                        }
-                        .padding(.bottom, LS.tabBarHeight + LS.lg)
-                    }
-                    .onAppear {
-                        proxy.scrollTo(0, anchor: .top) // current year is offset 0
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color.lsBackground)
-        }
-        .ignoresSafeArea(edges: .top)
-    }
-}
-
-// MARK: - Year Grid (one full year, 3-column)
-
-private struct YearGrid: View {
-    let year: Int
-    let store: CalendarStore
-    /// Width of the whole view, so the day cells can be sized to fit rather
-    /// than assumed.
-    let availableWidth: CGFloat
-    let onTap: (Date) -> Void
-
-    private let cal   = Calendar.current
-    private let today = Calendar.current.startOfDay(for: Date())
-    private let cols  = 3
-
-    /// Day cells used to be a fixed 18pt, which made each mini-month exactly
-    /// 7 × 18 = 126pt wide no matter the device. Three of those plus the
-    /// gutters needed 426pt on a screen that is 402pt, so the outer columns
-    /// ran off both edges and the year label looked cut off — it read as
-    /// "smashed against the bezel" but was really overflow.
-    ///
-    /// Derived from the real width instead: subtract the outer padding and
-    /// the two gaps between columns, split what's left three ways, then seven
-    /// ways again for the days of the week. Capped so a wide iPad window
-    /// doesn't inflate 8pt numerals inside enormous cells.
-    private var daySize: CGFloat {
-        let gutters = (LS.sm * 2) + (LS.sm * CGFloat(cols - 1))
-        let perMonth = (availableWidth - gutters) / CGFloat(cols)
-        return min(floor(perMonth / 7 * 10) / 10, 22)
-    }
-
-    private var isCurrentYear: Bool { year == cal.component(.year, from: today) }
-
-    private func firstOfMonth(_ month: Int) -> Date {
-        cal.date(from: DateComponents(year: year, month: month, day: 1))!
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: LS.md) {
-            // Year label
-            Text(String(format: "%d", year))
-                .font(.system(size: 26, weight: .bold, design: .rounded))
-                .foregroundStyle(isCurrentYear ? Color.lsBlue : Color.lsPrimary)
-                .padding(.horizontal, LS.sm)
-
-            Rectangle()
-                .fill(Color.lsTertiary.opacity(0.2))
-                .frame(height: 0.5)
-
-            // 4 rows × 3 months
-            let months = Array(1...12)
-            let rows = stride(from: 0, to: 12, by: cols).map { Array(months[$0..<min($0+cols, 12)]) }
-            ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                // .top matters: HStack defaults to .center, so a 5-row month
-                // (Feb) got vertically centered against a 6-row neighbor and
-                // its title sat visibly lower than the months beside it.
-                HStack(alignment: .top, spacing: LS.sm) {
-                    ForEach(row, id: \.self) { month in
-                        MiniMonthView(
-                            firstOfMonth: firstOfMonth(month),
-                            store: store,
-                            today: today,
-                            daySize: daySize,
-                            onTap: onTap
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(.horizontal, LS.sm)
-            }
-        }
-    }
-}
-
-// MARK: - Mini Month (year view cell)
-
-private struct MiniMonthView: View {
-    let firstOfMonth: Date
-    let store: CalendarStore
-    let today: Date
-    let daySize: CGFloat
-    let onTap: (Date) -> Void
-
-    private let cal = Calendar.current
-
-    private var monthName: String {
-        let f = DateFormatter(); f.dateFormat = "MMM"; return f.string(from: firstOfMonth)
-    }
-    private var isCurrentMonth: Bool {
-        cal.component(.month, from: firstOfMonth) == cal.component(.month, from: today) &&
-        cal.component(.year,  from: firstOfMonth) == cal.component(.year,  from: today)
-    }
-    private var days: [Date?] {
-        let wd = cal.component(.weekday, from: firstOfMonth) - 1
-        var result: [Date?] = Array(repeating: nil, count: wd)
-        let range = cal.range(of: .day, in: .month, for: firstOfMonth)!
-        for d in range { result.append(cal.date(byAdding: .day, value: d - 1, to: firstOfMonth)) }
-        while result.count % 7 != 0 { result.append(nil) }
-        return result
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(monthName)
-                .font(.system(size: 11, weight: .bold, design: .rounded))
-                .foregroundStyle(isCurrentMonth ? Color.lsBlue : Color.lsSecondary)
-
-            let chunks = stride(from: 0, to: days.count, by: 7)
-                .map { Array(days[$0..<min($0+7, days.count)]) }
-            ForEach(Array(chunks.enumerated()), id: \.offset) { _, week in
-                HStack(spacing: 0) {
-                    ForEach(Array(week.enumerated()), id: \.offset) { _, day in
-                        if let day {
-                            let isToday = cal.isDate(day, inSameDayAs: today)
-                            ZStack {
-                                if isToday {
-                                    Circle()
-                                        .fill(Color.lsBlue)
-                                        .frame(width: daySize, height: daySize)
-                                }
-                                Text("\(cal.component(.day, from: day))")
-                                    .font(.system(size: 8, weight: isToday ? .bold : .regular, design: .rounded))
-                                    .foregroundStyle(isToday ? .white : Color.lsPrimary)
-                            }
-                            .frame(width: daySize, height: daySize)
-                            .contentShape(Rectangle())
-                            .onTapGesture { HapticEngine.shared.tick(); onTap(day) }
-                        } else {
-                            Color.clear.frame(width: daySize, height: daySize)
-                        }
-                    }
-                }
-            }
         }
     }
 }

@@ -14,7 +14,7 @@ How the app is put together, from the outside in. For what it must do, see
 ┌──────────────────────────── LHS Life (iPhone · iPad · Mac) ─────────────────────────────┐
 │  CalendarStore ── events + bell schedules ──► ScheduleEngine ("what period is it?")     │
 │       │                                            │                                     │
-│       ├─► Events tab, header pill, Siri/Shortcuts  ├─► Live Activity (start / end)       │
+│       ├─► Events tab, header, Siri/Shortcuts       ├─► Live Activity (start / end)       │
 │       ├─► NotificationService (all reminders, local)                                    │
 │       └─► SharedStore (App Group) ──► widget extension                                  │
 │                                                                                          │
@@ -86,11 +86,11 @@ LHS Life/
 ├── UI/
 │   ├── AppTabContainer        root: picks iPhone or iPad layout; app-wide alerts and cards
 │   ├── DesignSystem           every color, font, spacing (LS.*), animation
-│   ├── iPhone/                PhoneLayout, PhoneTabDock, PhoneToolbar
-│   ├── iPad/                  iPadRootView (NavigationSplitView), iPadSidebar
+│   ├── iPhone/                PhoneLayout, PhoneTabDock, PhoneHeader
+│   ├── iPad/                  iPadRootView, iPadRail
 │   ├── Tabs/                  EventsTabView, MapTabView, thin web-tab wrappers
 │   ├── Settings/              SettingsSheetView, PrivacyPolicyView
-│   └── Shared/                header pill, banners, cards, sheets, overlays
+│   └── Shared/                header, banners, cards, sheets, overlays
 ├── Assets.xcassets            shared with the widget extension
 ├── IconPreviews.xcassets      app-only; GENERATED at build time (see §10)
 └── Resources/PRIVACY.md       shown in the app and linked from the App Store
@@ -223,25 +223,32 @@ and the app can't disagree.
 
 ```
 iPhone: PhoneLayout                         iPad: iPadRootView
-  NavigationStack per tab                     NavigationSplitView
-  PhoneToolbar: header pill (principal),        iPadSidebar: header pill, tabs,
-    phone, settings                               Settings pinned
-  PhoneTabDock: native TabView (iOS 26+)        detail: the selected tab + toolbar
-    or custom capsule (17–25)
+  PhoneHeader: ScheduleHeader + zoom/back,    iPadRail: next bell, tabs,
+    phone, settings                             Homework, Settings
+  PhoneTabDock: native TabView (iOS 26+)      ScheduleHeader + zoom/back over
+    or custom capsule (17–25)                   the selected tab
 ```
 
 App-wide layers on top of either layout: the launch screen, the holiday icon
 card (`AppIconIntroOverlay`), the homework
 popup, the easter egg, and the confirmation overlay.
 
-**Header pill** (`ScheduleHeaderPill`): time left and the next bell on top
-("22 min left · 10:50 AM"), the next class underneath ("Next: Chemistry"). Updates **once a minute, on the minute** — bells land on whole
-minutes, so it flips the moment the bell rings — and immediately on foreground.
-Debug builds under `-demoClock` tick every second for screen recordings.
+**Header** (`ScheduleHeader`): a bar in a top safe-area inset, shared by both
+layouts. Time left on top ("22 min left"), the next class underneath ("Next:
+Chemistry"), the screen's buttons on the right, and a line filling through the
+period in its color. Updates **once a minute, on the minute** — bells land on
+whole minutes, so it flips the moment the bell rings — and immediately on
+foreground. Debug builds under `-demoClock` tick every second for screen
+recordings.
+
+**iPad rail** (`iPadRail`): always visible. Its bell comes from
+`ScheduleEngine.nextBell`, a pure function of today's and tomorrow's state: the
+next bell today, tomorrow's first if today is done, and otherwise nothing, so a
+weekend never shows a bell that could be read as today's.
 
 **Events tab** (`EventsTabView`): a week strip over a day timeline (periods and
-events side by side, up to four overlap columns), with month and year zoom
-levels. Pull to refresh on the day view.
+events side by side, up to four overlap columns), and a month view one tap
+away. Pull to refresh on the day view.
 
 **Web tabs**: `EmbeddedWebState` owns each `WKWebView` and its delegate, so
 pages keep loading while their tab is hidden. All three start loading at
@@ -465,7 +472,7 @@ Navigation intents (`OpenLunchIntent`, …) go through `AppNavigationCoordinator
 
 | What | Cadence | Owner |
 |---|---|---|
-| Header pill | On each minute (1 s under `-demoClock`) | `ScheduleHeaderPill` |
+| Header, rail bell | On each minute | `ScheduleHeader`, `iPadRail` |
 | Live Activity end check | Last bell + every foreground | `LiveActivityService` |
 | Calendar refresh | Launch, foreground (30 s floor), pull | `CalendarStore` |
 | Bell broadcasts | Every minute, Mon–Fri 6 AM–5 PM Pacific | Worker cron |

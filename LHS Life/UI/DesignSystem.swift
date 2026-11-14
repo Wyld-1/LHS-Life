@@ -16,10 +16,12 @@ extension Color {
     static let lsBackground     = Color(light: "#F2F3F7", dark: "#0A0C10")  // Page canvas
     static let lsSurface        = Color(light: "#FFFFFF", dark: "#13161C")  // Card / sheet background
     static let lsSurfaceRaised  = Color(light: "#F7F8FA", dark: "#1C2029")  // Elevated card
+    static let lsBlock          = Color(light: "#FFFFFF", dark: "#1C2029")  // Period and event cards in the day grid
 
     // LaSalle brand
     static let lsBlue           = Color(light: "#2F5FC4", dark: "#3A6FD8")  // Royal blue (deepened for light-mode contrast on white)
     static let lsGold           = Color(light: "#A8790A", dark: "#F5B800")  // LaSalle gold (darkened — pure gold on white reads low-contrast)
+    static let lsSlash          = Color(light: "#F5B800", dark: "#F5B800")  // Full gold in both modes, always under black text: the slant motif (LSSlant)
 
     // Text
     static let lsPrimary        = Color(light: "#0A0C10", dark: "#FFFFFF")  // Flips: near-black on light, white on dark
@@ -111,9 +113,6 @@ enum LS {
     static let radiusMd:  CGFloat = 14
     static let radiusXl:  CGFloat = 28
 
-    // Universal top inset — distance from screen top to where content begins.
-    static let contentTopInset: CGFloat = 110
-
     // Tab bar
     static let tabBarHeight: CGFloat = 56
 
@@ -121,6 +120,11 @@ enum LS {
     // HomeworkFAB — the two sit on one row and must resolve to the same
     // height, so the number lives here rather than being typed twice.
     static let dockHeight: CGFloat = 64
+    /// A header button's tap area: the system's iOS 26 glass toolbar height
+    /// (measured against Reminders), and square, so a lone button's glass is a
+    /// circle and the avatar sits concentric with its capsule's rounded end.
+    static let toolbarButtonWidth: CGFloat = 44
+    static let toolbarButtonHeight: CGFloat = 44
 
     // Floating-surface shadow (legacy dock, homework FABs). Deliberately
     // shallow: these sit on a light #F2F3F7 canvas where a 0.4-opacity
@@ -140,6 +144,12 @@ enum LS {
     static let tintShadowRadius:  CGFloat = 12
     static let tintShadowY:       CGFloat = 4
 
+    /// The glow under every block in the day grid: tighter than the general
+    /// tint shadow, so stacked periods don't bleed into each other.
+    static let blockGlowOpacity: Double  = 0.26
+    static let blockGlowRadius:  CGFloat = 6
+    static let blockGlowY:       CGFloat = 2
+
     // Card surface treatment. The hairline is what stops a card from
     // dissolving into the canvas when the fill difference is only a few
     // percent — it's doing more work here than the shadow is.
@@ -147,22 +157,6 @@ enum LS {
     static let hairlineOpacity: Double  = 0.08
     static let hairlineWidth:   CGFloat = 0.5
 
-    // Colored content blocks (period + event blocks in the day grid).
-    //
-    // The ramp is a constant RATE, not a per-block range. A block always
-    // starts at blockFillTop and falls toward blockFillBottom at a fixed
-    // rate per point of height, reaching bottom only at
-    // blockGradientReference. So a 50-minute period travels ~30% of the
-    // range and reads nearly solid, while a 3-hour event gets the full
-    // sweep. Previously every block spanned the whole range regardless of
-    // size — which is why one long event looked great and a column of
-    // seven periods read as chaotic.
-    static let blockFillTop:    Double = 0.24
-    static let blockFillBottom: Double = 0.16
-    static let blockStroke:     Double = 0.30
-
-    /// Height at which a block shows the full gradient range. ~2.7 hours.
-    static let blockGradientReference: CGFloat = 180
 
     // Standard height for inline pill/chip controls (class selector,
     // priority selector, due date selector, Settings' Grad Year and Live
@@ -195,46 +189,137 @@ struct LSTintShadow: ViewModifier {
     }
 }
 
-/// Gradient fill, plus an optional same-hue hairline, for colored content
-/// blocks. Replaces flat `color.opacity(0.3)` fills, which desaturate to mud
-/// on a near-black canvas — a red period block at 30% over #0A0C10 reads
-/// brown.
-struct LSBlockSurface: ViewModifier {
+/// The card behind a period or timed event in the day grid: one opaque,
+/// neutral surface for every block, so color lives only in the block's bar
+/// and title. The schedule recedes and nothing shows through overlaps.
+/// The light a day-grid block casts on the page. Drawn in a layer of its own,
+/// beneath every block, by a copy of the block's shape that the opaque card
+/// above then covers. So each block is a plate floating at the same height:
+/// glows pool and mix on the page, but never fall across a neighboring card.
+struct LSBlockGlow: View {
     let color: Color
     var cornerRadius: CGFloat = 5
-    /// Block height in points. Supplied, the gradient runs at a constant
-    /// rate so short blocks read nearly solid and only tall ones sweep the
-    /// full range. Omitted, it spans the whole range regardless of size.
-    var blockHeight: CGFloat? = nil
-    var showsStroke: Bool = true
 
-    private var bottomOpacity: Double {
-        guard let blockHeight else { return LS.blockFillBottom }
-        let travel = min(1, Double(blockHeight) / Double(LS.blockGradientReference))
-        return LS.blockFillTop - (LS.blockFillTop - LS.blockFillBottom) * travel
+    var body: some View {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(color)
+            // Tucked inside the card, so the caster's own edge never peeks out.
+            .padding(1)
+            .modifier(LSBlockGlowShadow(tint: color))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
+}
+
+struct LSBlockGlowShadow: ViewModifier {
+    let tint: Color
 
     func body(content: Content) -> some View {
-        content
-            .background {
+        content.shadow(
+            color: tint.opacity(LS.blockGlowOpacity),
+            radius: LS.blockGlowRadius,
+            y: LS.blockGlowY
+        )
+    }
+}
+
+/// Pressing a day-grid block dyes the whole plate in its own color, instead
+/// of the plain style's dimming: the block stays solid and lights up.
+struct LSBlockPressStyle: ButtonStyle {
+    let color: Color
+    var cornerRadius: CGFloat = 5
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .overlay {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                color.opacity(LS.blockFillTop),
-                                color.opacity(bottomOpacity)
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .overlay {
-                        if showsStroke {
-                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                                .strokeBorder(color.opacity(LS.blockStroke), lineWidth: 0.5)
-                        }
-                    }
+                    .fill(color.opacity(configuration.isPressed ? 0.3 : 0))
+                    .allowsHitTesting(false)
             }
+            .animation(.easeOut(duration: 0.15), value: configuration.isPressed)
+    }
+}
+
+struct LSBlockSurface: ViewModifier {
+    var cornerRadius: CGFloat = 5
+
+    func body(content: Content) -> some View {
+        content.background {
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(Color.lsBlock)
+                .overlay { LSBlockSheen(cornerRadius: cornerRadius) }
+        }
+    }
+}
+
+/// Light falling on a plate. A bevel just inside the rim (lit along the top,
+/// shaded along the bottom), plus one broad, soft wash: in dark mode, light
+/// from the upper left; in light mode, which can't light a white card, its
+/// inverse, a faint shade pooling in the lower left.
+struct LSBlockSheen: View {
+    var cornerRadius: CGFloat = 5
+    @Environment(\.colorScheme) private var scheme
+
+    private var dark: Bool { scheme == .dark }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: cornerRadius, style: .continuous) }
+
+    /// The lit top edge in dark mode. Below about 9% it stops separating
+    /// cards that touch.
+    private static let bevelLight: Double = 0.09
+
+    var body: some View {
+        ZStack {
+            if dark { broadLight } else { broadShade }
+            bevel
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// Dark mode: one large, very soft light from the upper left, a faint
+    /// bounce in the lower right.
+    private var broadLight: some View {
+        GeometryReader { g in
+            let reach = max(g.size.width, g.size.height)
+            ZStack {
+                RadialGradient(colors: [.white.opacity(0.07), .clear],
+                               center: .topLeading, startRadius: 0, endRadius: reach)
+                RadialGradient(colors: [.white.opacity(0.03), .clear],
+                               center: .bottomTrailing, startRadius: 0, endRadius: reach * 0.4)
+            }
+        }
+        .clipShape(shape)
+    }
+
+    /// Light mode: the wash's inverse, a faint shade pooling in the lower left.
+    private var broadShade: some View {
+        GeometryReader { g in
+            RadialGradient(colors: [.black.opacity(0.04), .clear],
+                           center: .bottomLeading, startRadius: 0,
+                           endRadius: max(g.size.width, g.size.height))
+        }
+        .clipShape(shape)
+    }
+
+    /// Lit just inside the top edge, shaded just inside the bottom. On cards
+    /// that touch, this is also what keeps them two plates.
+    private var bevel: some View {
+        shape.inset(by: 0.75)
+            .stroke(LinearGradient(colors: [dark ? .white.opacity(Self.bevelLight) : .black.opacity(0.05),
+                                            .clear,
+                                            .black.opacity(dark ? 0.20 : 0.08)],
+                                   startPoint: .top, endPoint: .bottom), lineWidth: 1.25)
+    }
+}
+
+extension Color {
+    /// Black or white, whichever reads on this color in the given appearance.
+    /// For text on a solid colored fill, like an all-day event.
+    func lsReadableText(in scheme: ColorScheme) -> Color {
+        let ui = UIColor(self).resolvedColor(with: UITraitCollection(
+            userInterfaceStyle: scheme == .dark ? .dark : .light))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        return (0.299 * r + 0.587 * g + 0.114 * b) > 0.55 ? .black : .white
     }
 }
 
@@ -279,20 +364,118 @@ struct LSRecessedCircle: ViewModifier {
 /// so an accent-tinted glyph turns pink or graphite on someone else's Mac and
 /// stops matching the app at all.
 struct LSToolbarButton: View {
+    /// An SF Symbol name, or with `asset` set, the name of one of our own
+    /// drawn icons (the 30-point tab icon set).
     let systemName: String
+    var asset = false
     var enabled: Bool = true
     var tint: Color = .lsPrimary
     let action: () -> Void
 
+    init(systemName: String, enabled: Bool = true, tint: Color = .lsPrimary, action: @escaping () -> Void) {
+        self.systemName = systemName
+        self.enabled = enabled
+        self.tint = tint
+        self.action = action
+    }
+
+    init(image: String, enabled: Bool = true, tint: Color = .lsPrimary, action: @escaping () -> Void) {
+        self.init(systemName: image, enabled: enabled, tint: tint, action: action)
+        self.asset = true
+    }
+
+    @ViewBuilder private var icon: some View {
+        if asset {
+            Image(systemName).resizable().scaledToFit().frame(width: 26, height: 26)
+        } else {
+            Image(systemName: systemName).font(.system(size: 20, weight: .regular))
+        }
+    }
+
     var body: some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .font(.system(size: 17, weight: .regular))
+            icon
                 .foregroundStyle(tint)
+                .frame(width: LS.toolbarButtonWidth, height: LS.toolbarButtonHeight)
+                .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .tint(tint)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.35)
+    }
+}
+
+/// The glass capsule that header buttons sit in. A nav bar used to supply
+/// this; the header is a plain view, so it asks for the same material itself.
+struct LSHeaderCapsule<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        // No end padding: each end button's center must sit exactly a
+        // radius in from the capsule's end to be concentric with it.
+        let row = HStack(spacing: 4) { content() }
+        if #available(iOS 26, *) {
+            row.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            row.background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+}
+
+/// Groups header capsules into one glass container on iOS 26, so they're
+/// rendered and sampled together the way a system toolbar's groups are.
+struct LSGlassGroup<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if #available(iOS 26, *) {
+            GlassEffectContainer { content() }
+        } else {
+            content()
+        }
+    }
+}
+
+/// The app's one straight-line motif, borrowed from Sports' diagonals: a
+/// parallelogram leaning right. It marks the selected and current day, the
+/// Now pill and Sports' countdown, so Events and Sports share a shape
+/// without either copying the other.
+struct LSSlant: Shape {
+    /// Horizontal lean as a fraction of the height (about 15°).
+    var lean: CGFloat = 0.27
+
+    func path(in rect: CGRect) -> Path {
+        let dx = rect.height * lean
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + dx, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX - dx, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The mark behind a date: filled gold when selected, a gold outline on today.
+/// Shared by the week strip and the month grid.
+struct LSDayMark: View {
+    let isSelected: Bool
+    let isToday: Bool
+    let height: CGFloat
+
+    /// Wider than tall, so a two-digit date clears the leaning sides.
+    var width: CGFloat { height + 8 }
+
+    var body: some View {
+        if isSelected {
+            LSSlant().fill(Color.lsSlash)
+                .frame(width: width, height: height)
+        } else if isToday {
+            LSSlant()
+                .stroke(Color.lsSlash, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                .frame(width: width - 2, height: height - 2)
+        }
     }
 }
 
@@ -322,20 +505,14 @@ extension View {
     func lsTintShadow(_ tint: Color, opacity: Double = LS.tintShadowOpacity) -> some View {
         modifier(LSTintShadow(tint: tint, opacity: opacity))
     }
-    /// Gradient + optional hairline surface for colored blocks — see
-    /// LSBlockSurface. Pass `height` for the constant-rate ramp.
-    func lsBlockSurface(
-        _ color: Color,
-        cornerRadius: CGFloat = 5,
-        height: CGFloat? = nil,
-        stroke: Bool = true
-    ) -> some View {
-        modifier(LSBlockSurface(
-            color: color,
-            cornerRadius: cornerRadius,
-            blockHeight: height,
-            showsStroke: stroke
-        ))
+    /// The chromatic under-glow on a block that never overlaps another, like
+    /// an all-day chip. Day-grid blocks use LSBlockGlow instead.
+    func lsBlockGlow(_ tint: Color) -> some View {
+        modifier(LSBlockGlowShadow(tint: tint))
+    }
+    /// The neutral card behind a day-grid block — see LSBlockSurface.
+    func lsBlockSurface(cornerRadius: CGFloat = 5) -> some View {
+        modifier(LSBlockSurface(cornerRadius: cornerRadius))
     }
     /// Pressed-in rim for circular chips — see LSRecessedCircle.
     func lsRecessedCircle(strength: Double = 1.0) -> some View {

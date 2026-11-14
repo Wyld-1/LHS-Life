@@ -302,4 +302,44 @@ enum ScheduleEngine {
         f.pmSymbol = "PM"
         return f.string(from: date)
     }
+
+    /// "9:30": the Dynamic Island's form. A bell is never in doubt about
+    /// AM or PM, and this fits next to a bell icon.
+    static func shortTimeString(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm"
+        return f.string(from: date)
+    }
+
+    // MARK: - Next bell
+
+    /// The bell the iPad rail shows.
+    enum NextBell: Equatable {
+        case today(Date)
+        /// Today has no more bells and school meets tomorrow: the first one.
+        case tomorrow(Date)
+        /// Nothing to promise: a weekend, a break, or a schedule that
+        /// couldn't be read. Friday afternoon and Saturday land here, because
+        /// "Monday's bell" two days out is a fact nobody needs in a corner of
+        /// the screen, and it could be read as today's.
+        case none
+    }
+
+    /// `tomorrow` is the state at the very start of the next day, when the
+    /// first class is still ahead.
+    static func nextBell(today: ScheduleState, tomorrow: ScheduleState) -> NextBell {
+        switch today.dayState {
+        case .inSession:
+            return today.currentSlot.map { .today($0.endDate) } ?? .none
+        case .beforeSchool, .betweenPeriods:
+            return today.nextSlot.map { .today($0.startDate) } ?? .none
+        case .unreadable:
+            // Read, never guess: bells may still be ringing today, so
+            // tomorrow's time here would look like today's next one.
+            return .none
+        case .afterSchool, .noSchedule, .holiday, .pathwaysDay:
+            guard tomorrow.dayState == .beforeSchool, let first = tomorrow.nextSlot else { return .none }
+            return .tomorrow(first.startDate)
+        }
+    }
 }

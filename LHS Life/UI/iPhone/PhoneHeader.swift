@@ -1,31 +1,22 @@
 //
-//  PhoneToolbar.swift
+//  PhoneHeader.swift
 //  LHS Life
 //
-//  iPhone-only. Replaces PhoneHeaderRow's floating ZStack overlay with a
-//  real UINavigationBar toolbar, mirroring the pattern iPadRootView already
-//  uses (principal/trailing items, ButtonSpec-shaped contextual button).
+//  iPhone-only. Puts the shared ScheduleHeader on top of each tab, with the
+//  tab's buttons on its right: the contextual button (cycle in Events, back in
+//  the web tabs, none in Lunch), then map (if on), phone and Settings.
 //
-//  WHY THIS EXISTS — the floating header was a sibling of the tab content in
-//  a ZStack, so its 124pt height was invisible to that content's layout. The
-//  only way to account for it was LS.contentTopInset: a hardcoded duplicate
-//  of a height SwiftUI already knew, hand-maintained inside the web views via
-//  contentInset + repeated contentOffset corrections. A NavigationStack's nav
-//  bar produces a REAL top safe-area inset instead, owned by the system, so
-//  the duplicate (and every correction site that kept it in sync) goes away.
-//
-//  Applied per-tab inside PhoneTabDock, since each Tab gets its own
-//  NavigationStack and therefore its own bar.
+//  It's a top safe-area inset, not a floating overlay, so content is laid out
+//  below it without anyone hardcoding its height.
 //
 
 import SwiftUI
 
 // MARK: - Config
 
-/// The header's actions and state, lifted out of PhoneHeaderRow's parameter
-/// list unchanged. Passed down from PhoneLayout through AppDock so each tab's
-/// NavigationStack can build an identical bar.
-struct PhoneToolbarConfig {
+/// The header's actions and state. Passed down from PhoneLayout through
+/// AppDock so each tab can build an identical header.
+struct PhoneHeaderConfig {
     var cycleLabel: String? = nil
     var onCycle: () -> Void = {}
     var canGoBack: Bool = false
@@ -37,16 +28,17 @@ struct PhoneToolbarConfig {
     var showSettingsBadge: Bool = false
     var onSettings: () -> Void = {}
     var onPhone: () -> Void = {}
-    var onPillTap: () -> Void = {}
+    var onMap: () -> Void = {}
+    var onHeaderTap: () -> Void = {}
     var onEventTap: (SchoolEvent) -> Void = { _ in }
 }
 
-// MARK: - Toolbar Modifier
+// MARK: - Header Modifier
 
-struct PhoneToolbar: ViewModifier {
+struct PhoneHeader: ViewModifier {
     @Environment(UserSettings.self) private var settings
     let tab: AppTab
-    let config: PhoneToolbarConfig
+    let config: PhoneHeaderConfig
 
     /// Same per-tab contextual button as before: cycle in Events, back in the
     /// web tabs, none in Lunch.
@@ -84,60 +76,32 @@ struct PhoneToolbar: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // No .navigationTitle — the principal item IS the title here.
-            .navigationBarTitleDisplayMode(.inline)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                ScheduleHeader(
+                    onTap: config.onHeaderTap,
+                    onEventTap: config.onEventTap,
+                    trailing: { buttons }
+                )
+            }
             .animation(.lsFade, value: config.isWebLoading)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    // suppressGlass: the bar already provides the surface.
-                    // Wrapping a self-glassing view in a toolbar item
-                    // double-applies the material — the exact trap
-                    // iPadRootView's ToolbarCapsule comment documents.
-                    ScheduleHeaderPill(
-                        onPillTap: config.onPillTap,
-                        onEventTap: config.onEventTap,
-                        suppressGlass: true
-                    )
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    if isWebTab && config.isWebLoading {
-                        // Back button becomes the loading indicator.
-                        //
-                        // Deliberately occupies the SAME slot rather than
-                        // adding one: the toolbar keeps its exact geometry,
-                        // so nothing shifts as it appears and disappears.
-                        // Back is also the right control to borrow — it's
-                        // meaningless mid-navigation anyway.
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .controlSize(.small)
-                            .tint(Color.lsPrimary)
-                            .frame(width: 22, height: 22)
-                            .transition(.opacity)
-                    } else if let contextualSymbol {
-                        LSToolbarButton(
-                            systemName: contextualSymbol,
-                            enabled: contextualEnabled,
-                            action: contextualAction
-                        )
-                        .transition(.opacity)
+    }
+
+    private var buttons: some View {
+        LSGlassGroup {
+            HStack(spacing: LS.sm) {
+                contextualButton
+
+                LSHeaderCapsule {
+                    if settings.showMapTab {
+                        LSToolbarButton(image: AppTab.map.iconName, action: config.onMap)
+                            .accessibilityLabel("Campus Map")
                     }
-                }
-                // ToolbarSpacer is the iOS 26 API that actually forces two
-                // separate glass capsules. Two ToolbarItemGroups with the
-                // same placement are merged by the system without this.
-                if #available(iOS 26, *) {
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
-                ToolbarItemGroup(placement: .topBarTrailing) {
                     LSToolbarButton(systemName: "phone.fill", action: config.onPhone)
+                        .accessibilityLabel("Contact")
                     Button {
                         config.onSettings()
                     } label: {
-                        // Badge drawn as an overlay rather than .badge() —
-                        // toolbar items don't carry a native badge affordance,
-                        // and this matches the dot ToolbarCapsule drew before.
-                        InitialsAvatar(email: settings.schoolEmail, size: 26)
+                        InitialsAvatar(email: settings.schoolEmail, size: 32)
                             .overlay(alignment: .topTrailing) {
                                 if config.showSettingsBadge {
                                     Circle()
@@ -146,20 +110,45 @@ struct PhoneToolbar: ViewModifier {
                                         .offset(x: 3, y: -2)
                                 }
                             }
+                            .frame(width: LS.toolbarButtonWidth, height: LS.toolbarButtonHeight)
+                            .contentShape(Rectangle())
                     }
-                    .tint(Color.lsBlue)
+                    .buttonStyle(.plain)
                 }
             }
+        }
+    }
+
+    /// The back button becomes the loading indicator, in the same slot, so
+    /// the header keeps its shape as pages load. Back is the right control to
+    /// borrow: it's meaningless mid-navigation anyway.
+    @ViewBuilder
+    private var contextualButton: some View {
+        if isWebTab && config.isWebLoading {
+            LSHeaderCapsule {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                    .tint(Color.lsPrimary)
+                    .frame(width: LS.toolbarButtonWidth, height: LS.toolbarButtonHeight)
+            }
+            .transition(.opacity)
+        } else if let contextualSymbol {
+            LSHeaderCapsule {
+                LSToolbarButton(
+                    systemName: contextualSymbol,
+                    enabled: contextualEnabled,
+                    action: contextualAction
+                )
+            }
+            .transition(.opacity)
+        }
     }
 }
 
 extension View {
-    /// Wraps the view in its own NavigationStack and applies the shared
-    /// iPhone bar. Each tab needs its own stack — a single stack around the
-    /// TabView would give one bar for all tabs and lose per-tab context.
-    func phoneToolbar(tab: AppTab, config: PhoneToolbarConfig) -> some View {
-        NavigationStack {
-            self.modifier(PhoneToolbar(tab: tab, config: config))
-        }
+    /// The shared iPhone header, applied per tab.
+    func phoneHeader(tab: AppTab, config: PhoneHeaderConfig) -> some View {
+        modifier(PhoneHeader(tab: tab, config: config))
     }
 }

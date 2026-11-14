@@ -4,10 +4,9 @@
 //
 //  Single branch point at the top level: iPhone vs iPad.
 //
-//  iPhone — PhoneLayout (UI/iPhone/): ZStack, floating header + tab dock.
-//  iPad   — iPadRootView (UI/iPad/): NavigationSplitView, sidebar +
-//           detail pane with a top-toolbar contextual button and a
-//           persistent Homework FAB.
+//  iPhone — PhoneLayout (UI/iPhone/): the shared header + tab dock.
+//  iPad   — iPadRootView (UI/iPad/): the rail + the shared header over
+//           the selected tab.
 //
 
 import SwiftUI
@@ -23,6 +22,7 @@ enum AppTab: Int, CaseIterable {
     case schoology   = 3
     case homework    = 4
     case map         = 5
+    case sports      = 6
 
     var title: String {
         switch self {
@@ -32,35 +32,33 @@ enum AppTab: Int, CaseIterable {
         case .schoology:    return "Schoology"
         case .homework:     return "Homework"
         case .map:          return "Map"
+        case .sports:       return "Sports"
         }
     }
 
-    /// SF Symbol name (or asset name when isCustomAsset).
+    /// Asset name, or an SF Symbol name for Homework (see isCustomAsset).
     ///
     /// SINGLE SOURCE OF TRUTH. Every surface — the iOS 26 TabView, the legacy
-    /// dock, and the iPad sidebar — reads this. SystemTabDock used to hardcode
+    /// dock, and the iPad rail — reads this. SystemTabDock used to hardcode
     /// its own strings in the Tab(...) declarations, so editing this had no
     /// effect on iOS 26 and editing those had no effect anywhere else.
     ///
-    /// Names are the FILLED variants deliberately. iOS tab bars substitute the
-    /// .fill variant for any symbol they contain, and .symbolVariant(.none)
-    /// does not reliably override that on the iOS 26 TabView — tried and
-    /// reverted. Naming the filled variant outright means the string matches
-    /// what actually renders, instead of lying about it.
+    /// The assets are drawn on a 30×30 canvas and marked as template images,
+    /// so only their shape is kept and each surface tints it.
     var iconName: String {
         switch self {
-        case .events:       return "calendar"
-        case .lunch:        return "fork.knife"
-        case .powerschool:  return "powerschool-logo"
-        case .schoology:    return "schoology-logo"
+        case .events:       return "calendar-icon"
+        case .lunch:        return "lunch-icon"
+        case .powerschool:  return "cap-icon"
+        case .schoology:    return "book-icon"
         case .homework:     return "checklist"
-        case .map:          return "map.fill"
+        case .map:          return "map-icon"
+        case .sports:       return "trophy-icon"
         }
     }
 
     /// The tab's label, from iconName — an asset or an SF Symbol, whichever
-    /// isCustomAsset says. The iOS 26 tab bar used to build these two labels
-    /// itself, always from an asset, so changing iconName left them blank.
+    /// isCustomAsset says.
     @ViewBuilder var label: some View {
         if isCustomAsset {
             Label(title, image: iconName)
@@ -71,27 +69,20 @@ enum AppTab: Int, CaseIterable {
 
     var isCustomAsset: Bool {
         switch self {
-        case .powerschool, .schoology: return true
-        default: return false
+        case .homework: return false
+        default: return true
         }
     }
 
-    static var dockTabs: [AppTab] { [.events, .lunch, .powerschool, .schoology] }
+    /// The pre-iOS 26 iPhone dock, in the iOS 26 Tab order in PhoneTabDock.
+    /// Map isn't here: on iPhone it's a button in the header.
+    static let phoneTabs: [AppTab] = [.events, .sports, .lunch, .powerschool, .schoology]
 
-    /// Legacy (pre-iOS 26) iPhone dock destinations. Overload rather than a
-    /// replacement for `dockTabs` so nothing else that reads the plain array
-    /// has to change. Map sits directly after Events, matching both the iOS
-    /// 26 Tab order in PhoneTabDock and `sidebarTabs` below.
-    static func dockTabs(showMap: Bool) -> [AppTab] {
-        showMap ? [.events, .map, .lunch, .powerschool, .schoology]
-                : [.events, .lunch, .powerschool, .schoology]
+    /// The iPad rail, which has room to keep Map as a tab.
+    static func railTabs(showMap: Bool) -> [AppTab] {
+        showMap ? [.events, .sports, .map, .lunch, .powerschool, .schoology]
+                : phoneTabs
     }
-
-    /// iPad sidebar destinations. Map sits directly after Events, mirroring
-    /// where it appears in the iPhone tab bar. Kept separate from dockTabs
-    /// because that array also drives the pre-26 iPhone dock, which has no
-    /// Map content mounted.
-    static var sidebarTabs: [AppTab] { [.events, .map, .lunch, .powerschool, .schoology] }
 }
 
 // MARK: - Root Container

@@ -39,10 +39,12 @@ A change that breaks one of these is revised before it ships.
 
 ### Glanceable
 - "What period is it, and how long is left?" is answered without opening the
-  app (Live Activity) and without tapping inside it (header pill).
-- The header's top line says when: time left and the next bell. Its second
-  line says what's next: the next class during school, otherwise the next
-  event worth knowing about. The current class goes without saying.
+  app (Live Activity) and without tapping inside it (the header).
+- The header's top line says how long is left. Its second line says what's
+  next: the next class during school, otherwise the next event worth knowing
+  about. The current class goes without saying.
+- The next bell's clock time is one glance away on every device: the Dynamic
+  Island on iPhone, the top of the rail on iPad.
 
 ### Right, or quiet
 - A wrong schedule is worse than none, and the La Salle calendar is the
@@ -90,7 +92,8 @@ A change that breaks one of these is revised before it ships.
   iOS 17–25: equivalent materials. Version checks live in the component that
   needs them, not in containers.
 - Settings is a stock grouped list.
-- iPad gets a sidebar layout, not a stretched phone. The Mac runs the iPad app
+- iPad gets a slim rail of icons and labels, not a stretched phone. It stays
+  visible, and nothing in it ever moves. The Mac runs the iPad app
   and hides what a Mac can't do (Lock Screen previews, icon switching).
 
 ### Maintainable
@@ -108,24 +111,39 @@ A change that breaks one of these is revised before it ships.
 
 ## 3. Features
 
-### 3.1 Header pill
-- Primary line: "22 min left · 10:50 AM" (time left and the next bell),
-  "Starts in 3 min · 10:55 AM" (passing), "School at 8:00 AM", "Happy
-  Friday!", "No school today", "Internship Day", and the AP exam name on a
-  student's exam day.
-- Secondary line: "Next: Chemistry" during school, with no time (it wouldn't
-  fit, and the bell is already on top); "Last class" in the day's last
-  period; otherwise the next relevant event (home games, Mass, assemblies;
+### 3.1 Header
+- A bar across the top of every screen, text left-aligned to the content, the
+  screen's buttons on the right: the calendar zoom or Back (a spinner while a
+  page loads), plus phone and Settings on iPhone. Web tabs keep it too, so
+  nothing moves between tabs.
+- Primary line: "22 min left", "Starts in 3 min" (passing), "School at 8:00
+  AM", "Happy Friday!", "No school today", "Internship Day", and the AP exam
+  name on a student's exam day.
+- Secondary line: "Next: Chemistry" during school; "Last class" in the day's
+  last period; otherwise the next relevant event (home games, Mass, assemblies;
   away games excluded). Siri says it as one sentence, "22 min left in
   Chemistry".
-- Progress fill in the current period's color.
+- A thin line under the bar fills through the current period in that period's
+  color. It's gray during passing and absent when nothing is running. On iPad
+  the bar also takes a light tint of that color; iPhone stays plain, because
+  the tint would fill the tall area around the Dynamic Island.
 - Updates on each minute and on returning to the app.
-- Holding it for five seconds on a no-school day shows an easter egg.
+- Holding its text for five seconds on a no-school day shows an easter egg.
+
+### 3.1a iPad rail
+- Top to bottom: the next bell, the tabs, Homework, Settings. Icons with labels.
+- The next bell is a fixed slot, so the tabs under it never move. It shows the
+  Dynamic Island's bell and short time ("10:50") over "Next bell". After the
+  day's last bell, if school meets tomorrow, the first bell over "Tomorrow".
+  Otherwise (Friday night, weekends, breaks, an unreadable day) the school's
+  logo holds the slot: nothing is promised more than a day out.
+- Tapping the bell goes to today. ⌘1–5 switch tabs, ⌘N adds homework, ⌘, opens
+  Settings.
 
 ### 3.2 Events tab
 - Week strip over a day timeline: classes and events side by side, up to four
   overlapping columns.
-- Zoom out to month and year; zoom icons follow the system's SF Symbols
+- Zoom out to month; zoom icons follow the system's SF Symbols
   (`square.grid.month` on iOS 27).
 - Schedule type shown for non-regular days.
 - A day is never just blank. A centered message (plain, never a card) says
@@ -151,8 +169,8 @@ A change that breaks one of these is revised before it ships.
 - Lunch gets a dark theme injected to match the app.
 
 ### 3.4 Homework
-- Floating button (iOS 17–25) or tab-bar button (iOS 26+) opens a popup over
-  the current screen.
+- Floating button (iOS 17–25), tab-bar button (iOS 26+), or the rail on iPad
+  opens a popup over the current screen.
 - Class defaults to the current or next class; due date menu offers Next
   class, Tomorrow, Next Monday, or a picked date. Next class is the next
   school day that class appears on the posted bell schedule: block days
@@ -301,6 +319,6 @@ off.
 | Method | Use |
 |---|---|
 | `tap()` light impact | Toggles, buttons |
-| `bump()` medium impact | Header pill, larger actions |
+| `bump()` medium impact | Header, larger actions |
 | `tick()` selection | Picking colors, classes, icons, menu values |
 | `success()` | Homework saved, confirmations |

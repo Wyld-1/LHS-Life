@@ -14,7 +14,7 @@ import SwiftUI
 
 // MARK: - CalendarUIState
 
-enum CalendarViewMode { case day, month, year }
+enum CalendarViewMode { case day, month }
 
 @MainActor
 @Observable
@@ -84,29 +84,20 @@ final class CalendarUIState {
         withAnimation(.lsSnappy) { viewMode = .day }
     }
     func zoomOut() {
-        withAnimation(.lsSnappy) {
-            switch viewMode {
-            case .day:   viewMode = .month
-            case .month: viewMode = .year
-            case .year:  break
-            }
-        }
+        withAnimation(.lsSnappy) { viewMode = .month }
     }
     /// SF Symbol for the zoom-out toolbar button, given `zoomOutLabel`.
-    /// Static so both PhoneToolbar (which only has the label string from its
+    /// Static so both PhoneHeader (which only has the label string from its
     /// config) and iPadRootView can share one mapping — they previously had
     /// byte-identical private copies.
     ///
-    /// The icon shows where the button goes. Month and Year are a matched
-    /// pair of small rounded squares: square.grid.month is a calendar month's
-    /// ragged grid, and square.grid.4x3.fill is twelve squares — one per
-    /// month. square.grid.month is iOS 27+, so earlier systems keep the 2x2.
+    /// The icon shows where the button goes. square.grid.month is a calendar
+    /// month's ragged grid; it's iOS 27+, so earlier systems keep the 2x2.
     static func zoomSystemIcon(for label: String?) -> String {
         switch label {
         case "Month":
             if #available(iOS 27.0, *) { return "square.grid.month" }
             return "square.grid.2x2.fill"
-        case "Year":  return "square.grid.4x3.fill"
         case "Day":   return "calendar.day.timeline.leading"
         default:      return "calendar"
         }
@@ -114,29 +105,23 @@ final class CalendarUIState {
 
     func zoomIn(to date: Date) {
         selectedDate = cal.startOfDay(for: date)
-        // Drilling in from Month or Year keeps the grid's existing vertical
+        // Drilling in from Month keeps the grid's existing vertical
         // position, matching what swiping between days already does. Jumping
         // to "now" here would be wrong — the user picked a DAY, not a time.
         scrollIntent = .restore
-        withAnimation(.lsSnappy) {
-            switch viewMode {
-            case .year:  viewMode = .month
-            case .month: viewMode = .day
-            case .day:   break
-            }
-        }
+        withAnimation(.lsSnappy) { viewMode = .day }
     }
+    /// Day and Month toggle: the button always shows the other one.
     var zoomOutLabel: String? {
         switch viewMode {
         case .day:   return "Month"
-        case .month: return "Year"
-        case .year:  return "Day"
+        case .month: return "Day"
         }
     }
     var zoomOutAction: () -> Void {
         switch viewMode {
-        case .day, .month: return { self.zoomOut() }
-        case .year:        return { withAnimation(.lsSnappy) { self.viewMode = .day } }
+        case .day:   return { self.zoomOut() }
+        case .month: return { withAnimation(.lsSnappy) { self.viewMode = .day } }
         }
     }
 }
@@ -415,12 +400,12 @@ final class CalendarStore {
         // shows no events in the month view either. They can't be viewed in
         // the app that day, and the dashboard flags the day ahead of time.
         if unreadableSchedules[dayKey] != nil {
-            return DaySummary(scheduleType: nil, eventCategories: [])
+            return DaySummary(eventCount: 0)
         }
-        let schedule = bellSchedules[dayKey]
-        let dayEvents = events(on: dayKey)
-        let cats = Set(dayEvents.filter { !$0.isAllDay && $0.category != .schedules }.map { $0.category })
-        return DaySummary(scheduleType: schedule?.scheduleType, eventCategories: cats)
+        // All-day events count too: a game or a dress-up day is worth
+        // tapping into. The bell schedule itself isn't an event.
+        let count = events(on: dayKey).filter { $0.category != .schedules }.count
+        return DaySummary(eventCount: count)
     }
 
     func events(year: Int, month: Int) -> [SchoolEvent] {
@@ -446,6 +431,26 @@ final class CalendarStore {
         )
         unreadableSchedules[dayKey] = nil
         cachedTodayKey = ""  // force todayState to recompute against the new schedule
+    }
+
+    /// The bell the iPad rail shows at `date`. See ScheduleEngine.nextBell.
+    func nextBell(at date: Date = Date()) -> ScheduleEngine.NextBell {
+        let calendar = Calendar.current
+        guard let next = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) else {
+            return .none
+        }
+        let nextKey = DateFormatter.isoDay.string(from: next)
+        let tomorrow = ScheduleEngine.state(
+            for: next,
+            schedule: bellSchedules[nextKey],
+            settings: settings,
+            isPathwaysDay: PathwaysService.isPathwaysDay(
+                on: nextKey, events: events, graduationYear: settings.graduationYear
+            ),
+            isHoliday: isHoliday(dayKey: nextKey),
+            isUnreadable: unreadableSchedules[nextKey] != nil
+        )
+        return ScheduleEngine.nextBell(today: todayState(at: date), tomorrow: tomorrow)
     }
 
     func todayState(at date: Date = Date()) -> ScheduleEngine.ScheduleState {
@@ -499,16 +504,10 @@ final class CalendarStore {
 
 // MARK: - DaySummary
 
+/// What Month view shows under a date.
 struct DaySummary {
-    let scheduleType: ScheduleType?
-    let eventCategories: Set<EventCategory>
-    var isEmpty: Bool { scheduleType == nil && eventCategories.isEmpty }
-    var pillColors: [Color] {
-        var colors: [Color] = []
-        if let type = scheduleType { colors.append(type.pillColor) }
-        for cat in eventCategories.sorted(by: { $0.rawValue < $1.rawValue }) { colors.append(cat.pillColor) }
-        return colors
-    }
+    /// Every event that day except the bell schedule, all-day ones included.
+    let eventCount: Int
 }
 
 extension ScheduleType {

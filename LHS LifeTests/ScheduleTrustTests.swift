@@ -122,6 +122,49 @@ final class ScheduleTrustTests: XCTestCase {
                        "the class may well meet — due a day early beats a day late")
     }
 
+    // MARK: - Next bell (the iPad rail)
+
+    private func slot(_ start: Date, _ end: Date) -> ScheduleEngine.ActiveSlot {
+        ScheduleEngine.ActiveSlot(period: makePeriod(name: "Period 3", startH: 9, startM: 0, endH: 9, endM: 50),
+                                  config: nil, startDate: start, endDate: end)
+    }
+
+    private func state(_ dayState: ScheduleEngine.DayState, current: ScheduleEngine.ActiveSlot? = nil,
+                       next: ScheduleEngine.ActiveSlot? = nil) -> ScheduleEngine.ScheduleState {
+        ScheduleEngine.ScheduleState(date: day, currentSlot: current, nextSlot: next, dayState: dayState)
+    }
+
+    func test_nextBell_duringTheDay() {
+        let nine = makeDate(year: 2026, month: 11, day: 2, hour: 9, minute: 0)
+        let ten = makeDate(year: 2026, month: 11, day: 2, hour: 10, minute: 0)
+        let tomorrow = state(.beforeSchool, next: slot(ten, ten))
+        XCTAssertEqual(ScheduleEngine.nextBell(today: state(.inSession, current: slot(nine, ten)), tomorrow: tomorrow),
+                       .today(ten), "class ends at the next bell")
+        XCTAssertEqual(ScheduleEngine.nextBell(today: state(.betweenPeriods, next: slot(ten, ten)), tomorrow: tomorrow),
+                       .today(ten), "passing: the next class starts at it")
+        XCTAssertEqual(ScheduleEngine.nextBell(today: state(.beforeSchool, next: slot(ten, ten)), tomorrow: tomorrow),
+                       .today(ten))
+    }
+
+    func test_nextBell_afterTheLastBellLooksOneDayAhead() {
+        let first = makeDate(year: 2026, month: 11, day: 3, hour: 8, minute: 0)
+        let schoolTomorrow = state(.beforeSchool, next: slot(first, first))
+        for today in [ScheduleEngine.DayState.afterSchool, .noSchedule, .holiday, .pathwaysDay] {
+            XCTAssertEqual(ScheduleEngine.nextBell(today: state(today), tomorrow: schoolTomorrow), .tomorrow(first))
+        }
+    }
+
+    func test_nextBell_promisesNothingTwoDaysOut() {
+        let first = makeDate(year: 2026, month: 11, day: 3, hour: 8, minute: 0)
+        // Friday afternoon, Saturday, and the last day before a break.
+        for tomorrow in [ScheduleEngine.DayState.noSchedule, .holiday, .pathwaysDay, .unreadable] {
+            XCTAssertEqual(ScheduleEngine.nextBell(today: state(.afterSchool), tomorrow: state(tomorrow)), .none)
+        }
+        // Bells may be ringing on an unreadable day: tomorrow's would look like today's.
+        XCTAssertEqual(ScheduleEngine.nextBell(today: state(.unreadable),
+                                               tomorrow: state(.beforeSchool, next: slot(first, first))), .none)
+    }
+
     // MARK: - A whole year of the real feed
 
     /// Every day in the feed as of Nov 4 2026. 44 days read cleanly; 15 are

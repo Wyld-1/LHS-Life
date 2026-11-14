@@ -2,19 +2,10 @@
 //  iPadRootView.swift
 //  LHS Life
 //
-//  Ground-up iPad rebuild — replaces the old iPadTabView entirely.
-//  NavigationSplitView (iOS 16+, no glass dependency for the structure
-//  itself — only the toolbar button and pill glass touches are gated to
-//  iOS 26+, same as everywhere else).
-//
-//  Sidebar: iPadSidebar (Today module, 4 nav rows, pinned Settings).
-//  Detail:  the four tab content views, unchanged from iPhone/Tabs/.
-//           Top toolbar holds only Button 1 (cycle in Events, back in the
-//           web tabs, none in Lunch) as a PLAIN button — the system
-//           toolbar already applies its own glass to ToolbarItem content
-//           automatically, so wrapping it in ToolbarCapsule (which also
-//           applies glassEffect) double-applies glass and breaks. Homework
-//           FAB floats bottom-trailing regardless of selected tab.
+//  The iPad layout: iPadRail down the left, the shared ScheduleHeader across
+//  the top of everything else, and the tab's content under that. The header's
+//  right side holds the contextual button (cycle in Events, back in the web
+//  tabs, a spinner while they load, nothing in Lunch).
 //
 
 import SwiftUI
@@ -35,8 +26,6 @@ struct iPadRootView: View {
     let powerschoolState: EmbeddedWebState
     let schoologyState: EmbeddedWebState
 
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
-
     /// Incremented when the already-selected Map row is tapped again.
     /// Same edge-triggered token the iPhone layout uses.
     @State private var mapResetToken = 0
@@ -52,8 +41,8 @@ struct iPadRootView: View {
 
     var body: some View {
         ZStack {
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                iPadSidebar(
+            HStack(spacing: 0) {
+                iPadRail(
                     selectedTab: $selectedTab,
                     onSameTabTap: { tab in
                         switch tab {
@@ -65,28 +54,39 @@ struct iPadRootView: View {
                         default: break
                         }
                     },
+                    onHomeworkTap: {
+                        withAnimation(.lsSpring) { showHomework = true }
+                    },
                     onSettingsTap: {
                         settings.apBadgeCleared = true
                         showSettings = true
                     },
+                    onBellTap: goToToday,
                     showSettingsBadge: showBadge,
-                    showMapRow: settings.showMapTab,
-                    // No event in the pill — treat it as "go home": Events,
-                    // today, Now bar centered. Matches PhoneLayout, and the
-                    // same destination as re-tapping the Events row above.
-                    onPillTap: {
-                        withAnimation(.lsSnappy) { selectedTab = .events }
-                        calendarUI.goToToday()
-                    },
-                    onEventTap: { event in
-                        withAnimation(.lsSnappy) { selectedTab = .events }
-                        calendarUI.navigateTo(event: event)
-                    }
+                    showMap: settings.showMapTab
                 )
-            } detail: {
+
+                Rectangle()
+                    .fill(Color.lsTertiary.opacity(0.3))
+                    .frame(width: 0.5)
+                    .ignoresSafeArea()
+
                 detailContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .safeAreaInset(edge: .top, spacing: 0) {
+                        ScheduleHeader(
+                            // No event in the header: "go home". Same place as
+                            // re-tapping the Events tab.
+                            onTap: goToToday,
+                            onEventTap: { event in
+                                withAnimation(.lsSnappy) { selectedTab = .events }
+                                calendarUI.navigateTo(event: event)
+                            },
+                            trailing: { contextualButton }
+                        )
+                    }
             }
-            .navigationSplitViewStyle(.balanced)
+            .background(Color.lsBackground)
 
             if showHomework {
                 HomeworkPopup(onDismiss: { withAnimation(.lsSpring) { showHomework = false } })
@@ -124,65 +124,57 @@ struct iPadRootView: View {
                     .environment(calendarUI)
             case .lunch:
                 LunchTabView(webState: lunchState)
-                    .padding(.top, LS.sm)
             case .powerschool:
                 PowerSchoolTabView(webState: powerschoolState)
-                    .padding(.top, LS.sm)
             case .schoology:
                 SchoologyTabView(webState: schoologyState)
-                    .padding(.top, LS.sm)
             case .homework:
                 EmptyView()
             case .map:
                 MapTabView(resetToken: mapResetToken)
+            case .sports:
+                SportsTabView()
+                    .environment(calendarUI)  // the game sheet's "Show in Events"
             }
-        }
-        .navigationTitle(selectedTab.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if isWebTabLoading {
-                // Same treatment as PhoneToolbar: the contextual slot becomes
-                // a spinner mid-navigation rather than the page blanking out.
-                ToolbarItem(placement: .topBarTrailing) {
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .controlSize(.small)
-                        .tint(Color.lsPrimary)
-                        .frame(width: 22, height: 22)
-                }
-            } else if let button = contextualToolbarButton {
-                ToolbarItem(placement: .topBarTrailing) {
-                    LSToolbarButton(
-                        systemName: button.systemName,
-                        enabled: button.enabled,
-                        action: button.action
-                    )
-                }
-            }
-        }
-        .animation(.lsFade, value: isWebTabLoading)
-        .overlay(alignment: .bottomTrailing) {
-            iPadHomeworkFAB {
-                withAnimation(.lsSpring) { showHomework = true }
-            }
-            .padding(.trailing, LS.lg)
-            .padding(.bottom, LS.lg)
-            .ignoresSafeArea(edges: [.bottom, .trailing])
         }
     }
 
-    /// Plain data holder — systemName/enabled/action only. Previously
-    /// ToolbarCapsule.ButtonSpec; that view is gone (both iPhone and iPad now
-    /// use native toolbars, which supply their own glass), and this was the only
-    /// part of it still in use. No glass baked in here, so it renders safely as
-    /// a plain toolbar Button above.
+    private func goToToday() {
+        withAnimation(.lsSnappy) { selectedTab = .events }
+        calendarUI.goToToday()
+    }
+
+    /// Same slot for the spinner as the back button it stands in for, so the
+    /// header keeps its exact shape as a page loads.
+    @ViewBuilder
+    private var contextualButton: some View {
+        if isWebTabLoading {
+            LSHeaderCapsule {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.small)
+                    .tint(Color.lsPrimary)
+                    .frame(width: LS.toolbarButtonWidth, height: LS.toolbarButtonHeight)
+            }
+        } else if let button = contextualToolbarButton {
+            LSHeaderCapsule {
+                LSToolbarButton(
+                    systemName: button.systemName,
+                    enabled: button.enabled,
+                    action: button.action
+                )
+            }
+        }
+    }
+
+    /// Plain data holder — systemName/enabled/action only.
     struct ToolbarButtonSpec {
         let systemName: String
         var enabled: Bool = true
         let action: () -> Void
     }
 
-    /// True while the selected web tab is mid-navigation — see PhoneToolbar
+    /// True while the selected web tab is mid-navigation — see PhoneHeader
     /// for why the back button becomes the indicator.
     private var isWebTabLoading: Bool {
         switch selectedTab {
@@ -215,48 +207,5 @@ struct iPadRootView: View {
         default:
             return nil
         }
-    }
-}
-
-// MARK: - iPad Homework FAB
-// Bigger than iPhone's (this is the only add-homework affordance on iPad,
-// so it carries more visual weight) and positioned to sit intentionally
-// close to the true hardware corner rather than an arbitrary safe-area
-// inset — ignoresSafeArea lets it resolve against the physical screen edge.
-//
-// NOTE on concentricity: iOS 26's ConcentricRectangle API matches ROUNDED
-// RECTANGLE corner radii to their container's — it's not really a
-// meaningful transform on a full Circle, which has no discrete corners to
-// begin with (Apple's own Reminders "+" button is circular too, not a
-// squircle). What actually achieves "sits in harmony with the bezel" for
-// a circular button is precise, deliberate positioning relative to the
-// true corner, which is what this does. If you want literal
-// ConcentricRectangle corner-matching, that argues for a rounded-square
-// FAB instead of a circle — happy to try that if you'd rather.
-private struct iPadHomeworkFAB: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button {
-            action()
-        } label: {
-            if #available(iOS 26, *) {
-                icon.glassEffect(.regular.interactive().tint(Color.lsBlue), in: Circle())
-            } else {
-                icon.background {
-                    Circle().fill(Color.lsBlue)
-                }
-                // Chromatic rather than neutral, matching the iPhone FAB.
-                .lsTintShadow(Color.lsBlue)
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var icon: some View {
-        Image(systemName: "checklist")
-            .font(.system(size: 22, weight: .bold))
-            .foregroundStyle(.white)
-            .frame(width: 64, height: 64)
     }
 }

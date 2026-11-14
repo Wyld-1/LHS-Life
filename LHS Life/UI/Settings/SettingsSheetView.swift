@@ -395,17 +395,17 @@ struct SettingsSheetView: View {
 
     private var mapSection: some View {
         Section("Map") {
-            Toggle("Show Map in Tab Bar", isOn: $settings.showMapTab)
+            Toggle("Show Map Button", isOn: $settings.showMapTab)
                 .onChange(of: settings.showMapTab) { _, _ in HapticEngine.shared.tap() }
 
             Button {
-                if settings.showMapTab {
-                    // Tab is visible — navigate to it.
+                if settings.showMapTab, UIDevice.current.userInterfaceIdiom == .pad {
+                    // It's a tab in the iPad rail — navigate to it.
                     settings.save()
                     dismiss()
                     AppNavigationCoordinator.shared.pendingTab = .map
                 } else {
-                    // Tab is hidden — open as a sheet so anyone can still see it.
+                    // No tab to go to — open as a sheet so anyone can still see it.
                     showMapSheet = true
                 }
             } label: {

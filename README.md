@@ -30,7 +30,7 @@ It's free on the App Store, built for the 2026–27 school year, and made by a L
 | | |
 |---|---|
 | 🔔 **Never miss a bell** | The header counts down your class in real time — *"22 min left · 10:50 AM"* — and the same countdown can live on your Lock Screen and Dynamic Island. Every day, only on unusual days, or never: your call. |
-| 📅 **The whole school calendar** | Day, month and year views of every event, game, Mass and schedule change, pulled live from the official calendar. Late starts, rallies and liturgy days just work — even when the schedule was posted as a picture. |
+| 📅 **The whole school calendar** | Day and month views of every event, game, Mass and schedule change, pulled live from the official calendar. Late starts, rallies and liturgy days just work — even when the schedule was posted as a picture. |
 | 🍴 **Lunch, grades, Schoology** | Lunch ordering, PowerSchool and Schoology live right inside the app. Sign in once and stay signed in. |
 | 📚 **Homework in a tap** | Add an assignment from anywhere. It's tagged with the class you're sitting in and saved to Apple Reminders. |
 | ⏰ **Reminders that matter** | Professional Dress and Late Start alerts at the time you choose — the night before or that morning — plus Student Store and announcement reminders for ASB. |
@@ -45,7 +45,7 @@ It's free on the App Store, built for the 2026–27 school year, and made by a L
   <img src="App%20Store%20Content/iPad/iPad%203.png" width="31%" alt="LHS Life on iPad" />
 </p>
 
-On iPad, LHS Life spreads out into a sidebar layout with the day's countdown always in view. The same app runs on Apple silicon Macs straight from the App Store.
+On iPad, a slim rail keeps the tabs and the next bell in view and leaves the rest of the screen to the schedule. The same app runs on Apple silicon Macs straight from the App Store.
 
 ---
 

@@ -29,7 +29,7 @@ struct InitialsAvatar: View {
             }
         }
         .frame(width: size, height: size)
-        .overlay(Circle().strokeBorder(.white, lineWidth: max(1, size / 18)))
+        .overlay(Circle().strokeBorder(Color.lsPrimary, lineWidth: max(1, size / 18)))
         .accessibilityLabel("Settings")
     }
 

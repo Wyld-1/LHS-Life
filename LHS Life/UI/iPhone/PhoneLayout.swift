@@ -29,11 +29,8 @@ struct PhoneLayout: View {
     let powerschoolState: EmbeddedWebState
     let schoologyState: EmbeddedWebState
 
-    /// Incremented when the already-selected Map tab is tapped again.
-    /// MapTabView watches the value, not a Bool, so two taps in a row both
-    /// register — same edge-triggered idiom as CalendarUIState.scrollToNow.
-    @State private var mapResetToken = 0
-    
+    @State private var showMap = false
+
     private var showBadge: Bool {
         let dayKey = DateFormatter.isoDay.string(from: Date())
         let state = APExamService.examState(
@@ -43,11 +40,10 @@ struct PhoneLayout: View {
         return !settings.apBadgeCleared
     }
     
-    /// Everything the per-tab nav bar needs. Built here (where store,
-    /// settings and calendarUI live) and handed down through AppDock, since
-    /// each Tab owns its own NavigationStack and therefore its own bar.
-    private var toolbarConfig: PhoneToolbarConfig {
-        PhoneToolbarConfig(
+    /// Everything the per-tab header needs. Built here (where store, settings
+    /// and calendarUI live) and handed down through AppDock.
+    private var headerConfig: PhoneHeaderConfig {
+        PhoneHeaderConfig(
             cycleLabel: calendarUI.zoomOutLabel,
             onCycle: { calendarUI.zoomOutAction() },
             canGoBack: selectedTab == .powerschool ? powerschoolState.canGoBack : schoologyState.canGoBack,
@@ -55,7 +51,7 @@ struct PhoneLayout: View {
                 if selectedTab == .powerschool { powerschoolState.webView?.goBack() }
                 else if selectedTab == .schoology { schoologyState.webView?.goBack() }
             },
-            // Whichever web tab is showing — the toolbar only renders for the
+            // Whichever web tab is showing — the header only renders for the
             // selected tab, so reading the selected tab's state is enough.
             isWebLoading: {
                 switch selectedTab {
@@ -71,9 +67,10 @@ struct PhoneLayout: View {
                 showSettings = true
             },
             onPhone: { showContacts = true },
-            // No event in the pill — treat it as "go home": Events tab, today,
+            onMap: { showMap = true },
+            // No event in the header — treat it as "go home": Events tab, today,
             // Now bar centered. Same destination as re-tapping the Events tab.
-            onPillTap: {
+            onHeaderTap: {
                 withAnimation(.lsSnappy) { selectedTab = .events }
                 calendarUI.goToToday()
             },
@@ -91,15 +88,13 @@ struct PhoneLayout: View {
                 lunchState: lunchState,
                 powerschoolState: powerschoolState,
                 schoologyState: schoologyState,
-                toolbarConfig: toolbarConfig,
-                mapResetToken: mapResetToken,
+                headerConfig: headerConfig,
                 onSameTabTap: { tab in
                     switch tab {
                     case .events:      calendarUI.goToToday()
                     case .powerschool: powerschoolState.reload()
                     case .schoology:   schoologyState.reload()
                     case .lunch:       lunchState.reload()
-                    case .map:         mapResetToken += 1
                     default: break
                     }
                 },
@@ -109,10 +104,8 @@ struct PhoneLayout: View {
             )
             .environment(calendarUI)
             
-            // Header is gone from this layer entirely — it's a real nav bar now,
-            // applied per-tab inside AppDock (see PhoneToolbar). The top gradient
-            // that used to fade content out behind the floating pill went with it;
-            // the nav bar's own scroll-edge material does that job natively.
+            // The header isn't in this layer: it's a safe-area inset applied
+            // per-tab inside AppDock (see PhoneHeader).
             //
             // The pre-26 homework FAB also used to live here, behind an
             // #unavailable check. It now lives inside LegacyTabDock, on the same
@@ -156,6 +149,11 @@ struct PhoneLayout: View {
         .sheet(isPresented: $showContacts) {
             PhoneContactsSheet()
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showMap) {
+            MapTabView()
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
     }

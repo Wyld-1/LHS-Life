@@ -1,47 +1,39 @@
 //
-//  ScheduleHeaderPill.swift
+//  ScheduleHeader.swift
 //  LHS Life
 //
-//  The schedule status pill — "3 min left · 9:45 AM" over "Next: Period 3",
-//  "No school today", etc. Shared by iPhone (nav bar principal item) and iPad (sidebar Today
-//  module). Platform-agnostic: no device-specific layout here.
+//  The bar across the top of every screen: "35 min left" over "Next: Period 3",
+//  "No school today", etc., with a thin line under it filling through the
+//  current class in that class's color. Whatever the screen needs on the right
+//  (back, the calendar zoom, phone, Settings) comes in as `trailing`, so iPhone
+//  and iPad share one header.
 //
-//  EASTER EGG — hold the pill for 5 seconds while it shows "No school today"
+//  It replaced a capsule floating in the nav bar. A capsule has nothing to line
+//  up with; a bar running edge to edge, with its text at the content's left
+//  edge, reads as the screen's title. It sits in a real safe-area inset, so
+//  nothing has to measure it.
+//
+//  The next bell isn't here: it's in the Dynamic Island on iPhone and at the
+//  top of the rail on iPad (iPadRail), both as a bell and a time.
+//
+//  EASTER EGG — hold the text for 5 seconds while it shows "No school today"
 //  (holiday or noSchedule state). At 5s a haptic fires, EasterEggState.shared
 //  is loaded, and EasterEggOverlay (mounted in AppTabContainer) takes over.
-//  The pill itself shows nothing special — the overlay covers the whole screen.
+//  The header itself shows nothing special — the overlay covers the screen.
 //
 
 import SwiftUI
 
-// MARK: - Glass modifier
+// MARK: - Schedule Header
 
-private struct CapsuleGlassModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.glassEffect(.regular.interactive(), in: Capsule())
-        } else {
-            content
-        }
-    }
-}
-
-// MARK: - Schedule Header Pill
-
-struct ScheduleHeaderPill: View {
+struct ScheduleHeader<Trailing: View>: View {
 
     @Environment(CalendarStore.self) private var store
     @Environment(UserSettings.self) private var settings
 
-    var onPillTap: (() -> Void)? = nil
+    var onTap: (() -> Void)? = nil
     var onEventTap: ((SchoolEvent) -> Void)? = nil
-
-    /// When true, suppresses the pill's own background/glass surface — use when
-    /// the system already provides one (nav bar toolbar item,
-    /// tabViewBottomAccessory). Covers BOTH the iOS 26 glassEffect and the
-    /// pre-26 frosted Capsule + shadow; either one double-applies material when
-    /// the pill sits inside a surface the system already drew.
-    var suppressGlass: Bool = false
+    @ViewBuilder var trailing: () -> Trailing
 
     @State private var now: Date = Date()
     @State private var timer: Timer? = nil
@@ -50,7 +42,7 @@ struct ScheduleHeaderPill: View {
 
     // MARK: Easter egg — trigger only
     //
-    // The pill owns the 5s long-press detection and nothing else.
+    // The header owns the 5s long-press detection and nothing else.
     // EasterEggState.shared bridges to EasterEggOverlay.
     private var egg: EasterEggState { EasterEggState.shared }
     @State private var longPressTimer: Timer? = nil
@@ -84,65 +76,60 @@ struct ScheduleHeaderPill: View {
     // MARK: - Body
 
     var body: some View {
-        HStack {
-            Spacer()
-            VStack(spacing: 2) {
-                Text(DebugClock.shared.forcedPrimaryText ?? primaryText)
-                    .font(.lsHeadline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                if let sub = DebugClock.shared.forcedPrimaryText != nil
-                    ? DebugClock.shared.forcedSecondaryText
-                    : secondaryText {
-                    Text(sub)
-                        .font(.lsCaption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                }
+        VStack(spacing: 0) {
+            HStack(spacing: LS.sm) {
+                status
+                Spacer(minLength: LS.sm)
+                trailing()
             }
-            Spacer()
+            .padding(.horizontal, LS.md)
+            .padding(.vertical, LS.xs)
+            .frame(minHeight: 52)
+
+            progressLine
         }
-        .padding(.horizontal, LS.md)
-        .frame(height: 44)
-        .overlay(alignment: .leading) {
-            if let forced = DebugClock.shared.forcedProgress {
-                GeometryReader { geo in
-                    Capsule()
-                        .fill(Color.lsBlue)
-                        .opacity(0.18)
-                        .frame(width: geo.size.width * forced)
-                }
-            } else if !settings.apModeEnabledToday {
-                if state.dayState == .inSession, let slot = state.currentSlot {
-                    GeometryReader { geo in
-                        Capsule()
-                            .fill(progressColor(slot: slot))
-                            .opacity(0.18)
-                            .frame(width: geo.size.width * slot.progress)
-                            .animation(.lsFade, value: slot.progress)
-                    }
-                } else if state.dayState == .betweenPeriods, let next = state.nextSlot {
-                    GeometryReader { geo in
-                        Capsule()
-                            .fill(Color.lsTertiary)
-                            .opacity(0.18)
-                            .frame(width: geo.size.width * passingProgress(nextStart: next.startDate))
-                    }
-                }
-            }
-        }
-        .clipShape(Capsule())
         .background {
-            if #available(iOS 26, *) { Color.clear } else if suppressGlass { Color.clear } else {
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay { Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 0.5) }
-                    .shadow(color: .black.opacity(0.3), radius: 16, y: 6)
+            ZStack {
+                Color.lsBackground
+                // iPad only: on iPhone the tint fills the tall area around the
+                // Dynamic Island and gets loud. The line carries the color there.
+                if UIDevice.current.userInterfaceIdiom == .pad, let progress {
+                    progress.color.opacity(0.16)
+                        .animation(.lsFade, value: progress.color)
+                }
+            }
+            .ignoresSafeArea(edges: .top)
+        }
+        .onAppear  { now = DebugClock.shared.now; startTimer() }
+        // Back from the background: catch up now rather than at the next
+        // minute tick, which could leave a stale "3 min left" for up to 59 s.
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { now = DebugClock.shared.now }
+        }
+        .onDisappear { stopTimer() }
+    }
+
+    private var status: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(DebugClock.shared.forcedPrimaryText ?? primaryText)
+                .font(.system(size: 17, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color.lsPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            if let sub = DebugClock.shared.forcedPrimaryText != nil
+                ? DebugClock.shared.forcedSecondaryText
+                : secondaryText {
+                Text(sub)
+                    .font(.lsCaption)
+                    .foregroundStyle(Color.lsSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
         }
-        .contentShape(Capsule())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .onTapGesture {
             // The schedule couldn't be read: the school's calendar has it.
             if state.dayState == .unreadable && !inAPMode {
@@ -150,7 +137,7 @@ struct ScheduleHeaderPill: View {
             } else if let event = tappableEvent, let onEventTap {
                 onEventTap(event)
             } else {
-                onPillTap?()
+                onTap?()
             }
         }
         .simultaneousGesture(
@@ -166,14 +153,40 @@ struct ScheduleHeaderPill: View {
                     cancelLongPressTimer()
                 }
         )
-        .ifTrue(!suppressGlass) { $0.modifier(CapsuleGlassModifier()) }
-        .onAppear  { now = DebugClock.shared.now; startTimer() }
-        // Back from the background: catch up now rather than at the next
-        // minute tick, which could leave a stale "3 min left" for up to 59 s.
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { now = DebugClock.shared.now }
+    }
+
+    // MARK: - Progress
+
+    /// How far through the current class or passing period, and in what
+    /// color. Nil when nothing is running, which leaves the bar plain.
+    private var progress: (fraction: Double, color: Color)? {
+        if let forced = DebugClock.shared.forcedProgress { return (forced, Color.lsBlue) }
+        guard !settings.apModeEnabledToday else { return nil }
+        if state.dayState == .inSession, let slot = state.currentSlot {
+            return (slot.progress, progressColor(slot: slot))
         }
-        .onDisappear { stopTimer() }
+        if state.dayState == .betweenPeriods, let next = state.nextSlot {
+            return (passingProgress(nextStart: next.startDate), Color.lsTertiary)
+        }
+        return nil
+    }
+
+    /// Always takes up its height, so the bar doesn't change size at the bell.
+    private var progressLine: some View {
+        GeometryReader { geo in
+            if let progress {
+                let tip = geo.size.width * progress.fraction
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color.lsTertiary.opacity(0.22))
+                    Rectangle()
+                        .fill(progress.color)
+                        .frame(width: tip)
+                        .animation(.lsFade, value: progress.fraction)
+                }
+            }
+        }
+        .frame(height: 3)
+        .accessibilityHidden(true)
     }
 
     // MARK: - Easter egg helpers
@@ -278,15 +291,16 @@ struct ScheduleHeaderPill: View {
             return "Enjoy summer \u{1F3DC}\u{FE0F}"
         }
         switch state.dayState {
-        // When, on top: time left and the next bell. What's next, underneath.
-        // The class you're sitting in goes without saying, and a class name
-        // in the headline ("40 min left in Graphic Design") got cut off.
+        // Time left on top, what's next underneath. The class you're sitting
+        // in goes without saying, and a class name in the headline ("40 min
+        // left in Graphic Design") got cut off. The bell's clock time lives
+        // in the Dynamic Island and the iPad rail.
         case .inSession:
             guard let slot = state.currentSlot else { return "" }
-            return "\(Int(ceil(slot.timeRemaining / 60))) min left · \(ScheduleEngine.timeString(slot.endDate))"
+            return "\(Int(ceil(slot.timeRemaining / 60))) min left"
         case .betweenPeriods:
             guard let next = state.nextSlot else { return "" }
-            return "Starts in \(Int(ceil(next.startDate.timeIntervalSince(now) / 60))) min · \(ScheduleEngine.timeString(next.startDate))"
+            return "Starts in \(Int(ceil(next.startDate.timeIntervalSince(now) / 60))) min"
         case .beforeSchool:
             guard let next = state.nextSlot else { return "No school today" }
             let mins = Int(ceil(next.startDate.timeIntervalSince(now) / 60))
@@ -331,7 +345,6 @@ struct ScheduleHeaderPill: View {
         let weekday = cal.component(.weekday, from: now)
         switch state.dayState {
         case .inSession:
-            // No time here — it wouldn't fit, and the next bell is already up top.
             return state.nextSlot.map { "Next: \($0.displayName)" } ?? "Last class"
         case .betweenPeriods:
             return state.nextSlot.map { "Next: \($0.displayName)" }
@@ -379,11 +392,11 @@ struct ScheduleHeaderPill: View {
 
     /// The next event that hasn't finished yet, scanning forward across days.
     ///
-    /// This is the ONLY event lookup the pill should use. `store.events` is
+    /// This is the ONLY event lookup the header should use. `store.events` is
     /// already sorted by start date, so the first match is the soonest one.
     /// The `endDate > now` filter is what the old `todayEvent` was missing:
     /// it returned the day's first event whether or not it had ended, so at
-    /// 3:03 the pill still advertised something that finished at 3:00.
+    /// 3:03 the header still advertised something that finished at 3:00.
     ///
     /// All-day events carry an exclusive end (midnight the following day),
     /// so one running today stays current until the day is actually over.
@@ -546,10 +559,8 @@ private extension DateFormatter {
 #Preview {
     ZStack(alignment: .top) {
         Color.lsBackground.ignoresSafeArea()
-        ScheduleHeaderPill()
+        ScheduleHeader { EmptyView() }
             .environment(CalendarStore())
             .environment(UserSettings.shared)
-            .padding(.horizontal, LS.md)
-            .padding(.top, LS.sm)
     }
 }

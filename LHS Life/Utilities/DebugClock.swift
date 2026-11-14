@@ -9,7 +9,7 @@
 //     counts as "today", and where vertically the ticker sits). Flows
 //     through the real Grid.y(for:on:) math, same as before.
 //  2. forcedPrimaryText / forcedSecondaryText / forcedProgress — bypass the
-//     header pill's real schedule-state computation entirely. Faking a
+//     header's real schedule-state computation entirely. Faking a
 //     believable "now" that flows correctly through schedule lookup +
 //     ScheduleEngine + period matching is fragile for a one-off screenshot
 //     (every piece has to line up perfectly); directly forcing the

@@ -89,4 +89,28 @@ final class SystemCalendarService {
             return .failed
         }
     }
+
+    /// Saves a timed event, like a game from the Sports tab.
+    @discardableResult
+    func save(title: String, location: String?, notes: String?, start: Date, end: Date) async -> SaveResult {
+        if authorizationStatus == .notDetermined {
+            _ = await requestAccess()
+        }
+        guard isAuthorized else { return .denied }
+
+        do {
+            let event = EKEvent(eventStore: ekStore)
+            event.title     = title
+            event.location  = location
+            event.notes     = notes
+            event.calendar  = ekStore.defaultCalendarForNewEvents
+            event.startDate = start
+            event.endDate   = end
+            try ekStore.save(event, span: .thisEvent)
+            return .success
+        } catch {
+            print("[SystemCalendarService] Failed to save event: \(error)")
+            return .failed
+        }
+    }
 }
