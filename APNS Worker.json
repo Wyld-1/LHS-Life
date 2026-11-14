@@ -30,6 +30,10 @@
  *             past week. A dropdown picks the day
  *             (up to 3 back). /status.json?day=yyyy-MM-dd is the same data
  *             as JSON, for scripts.
+ *   /league   Lightning League: the four classes' points, and one form for
+ *             ASB: points (negative takes away), a class, an optional note.
+ *             Every change is logged on the page. The app reads /league.json
+ *             (its secret).
  *   /test-broadcast?env=sandbox|production|both&minutes=480&end=1
  *             Sends one broadcast now and says in plain English what Apple
  *             answered. Default sandbox (Xcode builds). production reaches
@@ -41,7 +45,8 @@
  *
  * In KV: bells:{day}:{hash}, one per distinct schedule, its minutes in the
  * metadata; broadcast:{day}, what was sent and Apple's answers; issue:…, a
- * reported problem (7 days). The first two expire after 3 days. Nothing
+ * reported problem (7 days); league, the Lightning League scores and their
+ * last 100 changes (kept until changed). The first two expire after 3 days. Nothing
  * reads registry:devices or capacity:observed any more; if they're still
  * there, they're left over from the per-phone system and safe to delete.
  *
@@ -81,8 +86,24 @@ export default {
       return new Response(null, { status: 303, headers: { location: "/login", "set-cookie": `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`, "cache-control": "no-store" } });
     }
 
+    // Lightning League changes come from a signed-in browser's form, so they
+    // get their own check (see requireLeagueEditor) before the general one.
+    if (request.method === "POST" && url.pathname === "/league") {
+      const refused = await requireLeagueEditor(request, env);
+      if (refused) return refused;
+      return handleLeagueChange(request, env);
+    }
+
     const denied = await requireAuth(request, env, APP_ROUTES.has(`${request.method} ${url.pathname}`) ? "app" : "admin");
     if (denied) return denied;
+
+    // Lightning League: the page for ASB, and the scores for the app.
+    if (request.method === "GET" && url.pathname === "/league") {
+      return leaguePage(await leagueRecord(env), url.searchParams.get("error"));
+    }
+    if (request.method === "GET" && url.pathname === "/league.json") {
+      return leagueJSON(await leagueRecord(env));
+    }
 
     // The app reports its day's bell times. See handleBells.
     if (request.method === "POST" && url.pathname === "/bells") {
@@ -190,7 +211,7 @@ function missingSecret() {
  * nothing else; every other route is for people and takes the dashboard
  * password. The two never open each other's doors.
  */
-const APP_ROUTES = new Set(["POST /bells", "POST /report", "POST /register", "DELETE /unregister"]);
+const APP_ROUTES = new Set(["POST /bells", "POST /report", "POST /register", "DELETE /unregister", "GET /league.json"]);
 
 /**
  * The password for everything a person opens: DASHBOARD_PASSWORD, set in the
@@ -1617,6 +1638,7 @@ footer{font-size:12px;color:var(--muted);margin-top:8px}
       return el("div", { class: "tool" }, [el("a", { href: href, target: "_blank", rel: "noopener", text: name }), el("p", { text: about })]);
     };
     return card("Tools", null, null, [el("div", { class: "tools" }, [
+      tool("/league", "Lightning League", "The four classes' points. Add or take away points; every change is logged."),
       tool("/health", "Health check", "One line, no password. Point an uptime monitor at it and alert when it says FAILED."),
       tool("/test-broadcast?env=sandbox", "Send a test bell to Xcode builds", "Sends one push on the sandbox channel and explains Apple's answer. Students' phones aren't affected."),
       tool("/status.json?day=" + encodeURIComponent(data.day), "Raw data (JSON)", "Everything on this page, for scripts."),
@@ -1896,6 +1918,202 @@ function scheduleWarnings(groups) {
     if (!seen || g.lastSeen > seen.lastSeen) byDay.set(day, { day, detail: g.example, lastSeen: g.lastSeen });
   }
   return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MARK: - Lightning League
+//
+// The four classes compete for points all year. ASB changes them on /league
+// (dashboard password); the app reads /league.json (the app's secret).
+//
+// One KV key, "league": { scores: { charge, shock, voltage, flash }, updated,
+// log: [{ at, team, delta, note }] }, newest change first, the last 100 kept.
+// A change is one read and one write, far inside the free plan's limits.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const LEAGUE_KEY = "league";
+const LEAGUE_LOG_LIMIT = 100;
+const LEAGUE_MAX_CHANGE = 10000;
+
+/** In grade order. The class a team belongs to doesn't change year to year. */
+const LEAGUE_TEAMS = [
+  { id: "charge",  name: "Charge",  grade: "Freshmen",  color: "#2FB463" },
+  { id: "shock",   name: "Shock",   grade: "Sophomores", color: "#2F6FE0" },
+  { id: "voltage", name: "Voltage", grade: "Juniors",   color: "#8A4FE0" },
+  { id: "flash",   name: "Flash",   grade: "Seniors",   color: "#F5B800" },
+];
+
+async function leagueRecord(env) {
+  const stored = await env.TOKENS.get(LEAGUE_KEY, "json");
+  const scores = {};
+  for (const t of LEAGUE_TEAMS) scores[t.id] = Number.isInteger(stored?.scores?.[t.id]) ? stored.scores[t.id] : 0;
+  return { scores, updated: stored?.updated ?? null, log: Array.isArray(stored?.log) ? stored.log : [] };
+}
+
+/** What the app gets: the scores and when they last changed. No log, no notes. */
+function leagueJSON(record) {
+  return new Response(JSON.stringify({
+    teams: LEAGUE_TEAMS.map(t => ({ id: t.id, name: t.name, grade: t.grade, points: record.scores[t.id] })),
+    updated: record.updated,
+  }), { status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+}
+
+/**
+ * Who may change points: the dashboard password presented directly (scripts),
+ * or a signed-in browser posting the /league form from this same Worker.
+ *
+ * The general rule (requireAuth) lets the sign-in cookie only LOOK, so a link
+ * on another site can't act with an admin's cookie. This is the one form that
+ * changes something, so it checks harder instead: the cookie is SameSite=Strict
+ * (the browser won't send it from another site), and Sec-Fetch-Site and Origin
+ * must both say the request came from this Worker's own page.
+ */
+async function requireLeagueEditor(request, env) {
+  if (!env.CLIENT_SECRET) return missingSecret();
+  const header = request.headers.get("authorization") || "";
+  const scheme = header.slice(0, header.indexOf(" ")).toLowerCase();
+  const value = header.slice(header.indexOf(" ") + 1).trim();
+  const presented = scheme === "bearer" ? value
+    : scheme === "basic" ? basicPassword(value)
+    : (request.headers.get("x-lhs-auth") || "").trim();
+  if (presented) return timingSafeEqual(presented, adminPassword(env)) ? null : unauthorized(request);
+
+  const url = new URL(request.url);
+  const sameSite = request.headers.get("sec-fetch-site") === "same-origin";
+  const sameOrigin = request.headers.get("origin") === url.origin;
+  if (sameSite && sameOrigin && await validSession(request, env)) return null;
+  console.log("[Auth] league change refused");
+  return unauthorized(request);
+}
+
+/** POST /league: a class, points (negative takes away) and an optional note. */
+async function handleLeagueChange(request, env) {
+  let form = null;
+  try { form = await request.formData(); } catch { /* treated as empty */ }
+  const back = error => new Response(null, {
+    status: 303,
+    headers: { location: error ? `/league?error=${encodeURIComponent(error)}` : "/league", "cache-control": "no-store" },
+  });
+
+  const team = LEAGUE_TEAMS.find(t => t.id === String(form?.get("team") ?? ""));
+  // "+25", "25", "-10" and "−10" (a typographic minus) all work.
+  const raw = String(form?.get("points") ?? "").trim().replace(/^\u2212/, "-").replace(/^\+/, "");
+  const delta = /^-?\d+$/.test(raw) ? Number(raw) : NaN;
+  const note = String(form?.get("note") ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+  if (!team) return back("Pick a class.");
+  if (!Number.isInteger(delta) || delta === 0 || Math.abs(delta) > LEAGUE_MAX_CHANGE) {
+    const max = LEAGUE_MAX_CHANGE.toLocaleString("en-US");
+    return back(`Points must be a whole number from -${max} to ${max}, and not 0.`);
+  }
+
+  const record = await leagueRecord(env);
+  const next = record.scores[team.id] + delta;
+  if (next < 0) return back(`${team.name} only has ${record.scores[team.id]} points, so that would go below zero.`);
+
+  const at = new Date().toISOString();
+  record.scores[team.id] = next;
+  record.updated = at;
+  record.log = [{ at, team: team.id, delta, note }, ...record.log].slice(0, LEAGUE_LOG_LIMIT);
+  await env.TOKENS.put(LEAGUE_KEY, JSON.stringify(record));
+  console.log(`[League] ${team.name} ${delta > 0 ? "+" : ""}${delta} → ${next}`);
+  return back(null);
+}
+
+/**
+ * Each class's place, as the app shows it: distinct scores rank, so 385,
+ * 385, 185, 140 → 1, 1, 2, 3; a tie for third goes to the older class and
+ * the younger is 4th.
+ */
+function leaguePlaces(scores) {
+  const distinct = [...new Set(LEAGUE_TEAMS.map(t => scores[t.id]))].sort((a, b) => b - a);
+  // Older first within a tie, so the tie-break for third favors them.
+  const ranked = [...LEAGUE_TEAMS].sort((a, b) => scores[b.id] - scores[a.id] || LEAGUE_TEAMS.indexOf(b) - LEAGUE_TEAMS.indexOf(a));
+  const places = {};
+  let thirdTaken = false;
+  for (const t of ranked) {
+    let place = distinct.indexOf(scores[t.id]) + 1;
+    if (place === 3) { if (thirdTaken) place = 4; else thirdTaken = true; }
+    places[t.id] = place;
+  }
+  return places;
+}
+
+/** The /league page: standings, the change form, and the change log. */
+function leaguePage(record, error) {
+  const esc = text => String(text).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // Rows stay put, seniors on top and freshmen at the bottom; only the place
+  // numbers move. Places follow the app: distinct scores rank (classes can
+  // tie for first or second), and a tie for third goes to the older class.
+  const places = leaguePlaces(record.scores);
+  const rows = [...LEAGUE_TEAMS].reverse();
+  const top = Math.max(1, ...LEAGUE_TEAMS.map(t => record.scores[t.id]));
+  const when = iso => new Date(iso).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const byId = Object.fromEntries(LEAGUE_TEAMS.map(t => [t.id, t]));
+
+  const standings = rows.map(t => `
+<div class="row">
+  <span class="rank">${places[t.id]}</span>
+  <div class="who"><b>${esc(t.name)}</b><span>${esc(t.grade)}</span></div>
+  <div class="bar"><i style="width:${Math.round(100 * record.scores[t.id] / top)}%;background:${t.color}"></i></div>
+  <span class="pts">${record.scores[t.id].toLocaleString("en-US")}</span>
+</div>`).join("");
+
+  const form = `
+<form method="post" action="/league" class="change">
+  <label>Points<input name="points" type="text" inputmode="numeric" pattern="[+\\-\u2212]?[0-9]+" placeholder="25 or -10" required autofocus></label>
+  <label>Class<select name="team" required>
+    <option value="" disabled selected>Choose…</option>
+    ${rows.map(t => `<option value="${t.id}">${esc(t.name)} (${esc(t.grade)}) · ${record.scores[t.id].toLocaleString("en-US")}</option>`).join("")}
+  </select></label>
+  <label class="note">What for? <span>(optional)</span><input name="note" type="text" maxlength="120" placeholder="Spirit week day 2"></label>
+  <button type="submit">Submit</button>
+</form>`;
+
+  const log = record.log.length ? `<table><thead><tr><th>When</th><th>Class</th><th>Points</th><th>What for</th></tr></thead><tbody>${
+    record.log.map(e => `<tr><td>${esc(when(e.at))}</td><td>${esc(byId[e.team]?.name ?? e.team)}</td><td class="${e.delta > 0 ? "plus" : "minus"}">${e.delta > 0 ? "+" : "−"}${Math.abs(e.delta).toLocaleString("en-US")}</td><td>${esc(e.note || "—")}</td></tr>`).join("")
+  }</tbody></table>` : `<p class="muted">No changes yet.</p>`;
+
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
+<title>Lightning League · LHS Life</title>
+<style>
+:root{--bg:#f2f3f7;--card:#fff;--text:#0a0c10;--muted:#5b6472;--line:#e3e6ec;--accent:#2f5fc4;--gold:#a8790a;--bad:#d64545;--good:#1f8a4c;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0a0c10;--card:#13161c;--text:#fff;--muted:#8a93a8;--line:#262b36;--accent:#3a6fd8;--gold:#f5b800;--bad:#ff6b6b;--good:#4fd18b;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:16px}
+main{max-width:720px;margin:0 auto}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:8px 0 16px}
+h1{font-size:24px;margin:0}h1::after{content:"";display:block;width:40px;height:3px;border-radius:2px;background:var(--gold);margin-top:6px}
+h2{font-size:16px;margin:0 0 12px}
+nav a{color:var(--accent);text-decoration:none;margin-left:14px;font-size:14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+.row{display:grid;grid-template-columns:24px 120px 1fr 64px;align-items:center;gap:12px;padding:8px 0}
+.rank{font-weight:800;color:var(--muted);text-align:center}
+.who b{display:block}.who span{font-size:13px;color:var(--muted)}
+.bar{height:14px;border-radius:7px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;border-radius:7px;min-width:4px}
+.pts{text-align:right;font-weight:800;font-variant-numeric:tabular-nums;font-size:18px}
+.change{display:grid;grid-template-columns:120px 1fr;gap:12px}
+.change label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
+.change label span{font-weight:400}
+.change .note{grid-column:1/-1}
+input,select{width:100%;font:inherit;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+button{grid-column:1/-1;font:inherit;font-weight:600;padding:11px;border:0;border-radius:9px;cursor:pointer;color:#fff;background:var(--accent)}
+.error{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad);border-radius:10px;padding:10px 12px;margin-bottom:16px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line)}th{color:var(--muted);font-weight:600;border-top:0}
+.plus{color:var(--good);font-weight:700}.minus{color:var(--bad);font-weight:700}
+.muted{color:var(--muted)}
+@media (max-width:520px){.row{grid-template-columns:20px 92px 1fr 52px;gap:8px}}
+</style></head><body><main>
+<header><h1>Lightning League</h1><nav><a href="/status">Dashboard</a><a href="/logout">Sign out</a></nav></header>
+${error ? `<div class="error" role="alert">${esc(error)}</div>` : ""}
+<section><h2>Standings</h2>${standings}
+<p class="muted">${record.updated ? `Last changed ${esc(when(record.updated))}.` : "No points yet."} Students see these in the app's Sports tab.</p></section>
+<section><h2>Change points</h2>${form}<p class="muted">A negative number takes points away.</p></section>
+<section><h2>Changes</h2>${log}</section>
+</main></body></html>`;
+  return new Response(html, {
+    status: 200,
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-frame-options": "DENY", "referrer-policy": "no-referrer" },
+  });
 }
 
 function json(obj, status) {

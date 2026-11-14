@@ -783,6 +783,96 @@ await test("full school day: 400 phones, 3 schedules — KV totals", async () =>
   assert.equal(env.TOKENS.ops.put, 1 + union, "one write for the union + one per bell (last bell = end)");
 });
 
+// ── Lightning League ─────────────────────────────────────────────────────────
+console.log("/league");
+await test("league: scores for the app (its secret only), zeros before any change", async () => {
+  setClock(2026, 11, 10, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  let r = await req(env, "GET", "/league.json");
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.teams.map(t => [t.id, t.points]), [["charge", 0], ["shock", 0], ["voltage", 0], ["flash", 0]]);
+  assert.equal(r.data.updated, null);
+  assert.equal(r.data.log, undefined, "the app never gets notes");
+  assert.equal((await req(env, "GET", "/league.json", { auth: null })).status, 401);
+  assert.equal((await req(env, "GET", "/league.json", { auth: "dash" })).status, 401, "dashboard password isn't the app's");
+  assert.equal(env.TOKENS.ops.put, 0);
+});
+
+await test("league: signed-in form adds and takes away, logs, refuses below zero and bad input", async () => {
+  setClock(2026, 11, 10, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const go = (path, init = {}) => worker.fetch(new Request("https://w.example" + path, init), env);
+  const f = new FormData(); f.set("password", "dash"); f.set("next", "/league");
+  const cookie = (await go("/login", { method: "POST", body: f })).headers.get("set-cookie").split(";")[0];
+  const same = { cookie, origin: "https://w.example", "sec-fetch-site": "same-origin" };
+  const change = (team, points, note = "", headers = same) => {
+    const b = new FormData(); b.set("team", team); b.set("points", String(points)); b.set("note", note);
+    return go("/league", { method: "POST", headers, body: b });
+  };
+
+  let r = await go("/league", { headers: { cookie, accept: "text/html" } });
+  assert.equal(r.status, 200);
+  assert.match(await r.text(), /No points yet/);
+
+  r = await change("voltage", "+50", "Spirit week <b>day 1</b>");
+  assert.equal(r.status, 303); assert.equal(r.headers.get("location"), "/league");
+  await change("flash", 30);
+  await change("voltage", "\u221220", "penalty");
+  const json = (await req(env, "GET", "/league.json")).data;
+  assert.deepEqual(json.teams.map(t => t.points), [0, 0, 30, 30]);
+  assert.ok(json.updated);
+
+  const page = await (await go("/league", { headers: { cookie } })).text();
+  assert.match(page, /Spirit week &lt;b&gt;day 1&lt;\/b&gt;/, "notes are escaped");
+  assert.match(page, /−20/);
+
+  r = await change("charge", -5);
+  assert.match(decodeURIComponent(r.headers.get("location")), /below zero/);
+  for (const bad of ["0", "-0", "2.5", "abc", "10001", "-10001", "--5", ""]) {
+    r = await change("shock", bad);
+    assert.match(decodeURIComponent(r.headers.get("location")), /whole number/, bad);
+  }
+  r = await change("nobody", 5);
+  assert.match(decodeURIComponent(r.headers.get("location")), /Pick a class/);
+  assert.equal(env.TOKENS.ops.put, 3, "only the three good changes were written");
+});
+
+await test("league: rows stay seniors-to-freshmen; places follow the app's tie rules", async () => {
+  setClock(2026, 11, 10, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const go = (path, init = {}) => worker.fetch(new Request("https://w.example" + path, init), env);
+  const set = async (team, pts) => { const b = new FormData(); b.set("team", team); b.set("points", String(pts)); await go("/league", { method: "POST", headers: { "x-lhs-auth": "dash" }, body: b }); };
+  const rows = async () => {
+    const page = await (await go("/league", { headers: { "x-lhs-auth": "dash" } })).text();
+    return [...page.matchAll(/<span class="rank">(\d)<\/span>\s*<div class="who"><b>(\w+)<\/b>/g)].map(m => `${m[2]}:${m[1]}`);
+  };
+  await set("charge", 140); await set("shock", 185); await set("voltage", 385); await set("flash", 380);
+  assert.deepEqual(await rows(), ["Flash:2", "Voltage:1", "Shock:3", "Charge:4"]);
+  await set("flash", 5);                                    // 385, 385, 185, 140
+  assert.deepEqual(await rows(), ["Flash:1", "Voltage:1", "Shock:2", "Charge:3"]);
+  await set("charge", 45); await set("flash", -5);          // 385, 380, 185, 185
+  assert.deepEqual(await rows(), ["Flash:2", "Voltage:1", "Shock:3", "Charge:4"], "tie for third: younger is 4th");
+});
+
+await test("league: changes refused from other sites, without sign-in, or with the app's secret", async () => {
+  setClock(2026, 11, 10, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const go = (path, init = {}) => worker.fetch(new Request("https://w.example" + path, init), env);
+  const f = new FormData(); f.set("password", "dash");
+  const cookie = (await go("/login", { method: "POST", body: f })).headers.get("set-cookie").split(";")[0];
+  const body = () => { const b = new FormData(); b.set("team", "flash"); b.set("points", "10"); return b; };
+  const post = headers => go("/league", { method: "POST", headers, body: body() });
+
+  assert.equal((await post({ cookie, origin: "https://evil.example", "sec-fetch-site": "cross-site" })).status, 401);
+  assert.equal((await post({ cookie, origin: "https://w.example", "sec-fetch-site": "cross-site" })).status, 401);
+  assert.equal((await post({ cookie })).status, 401, "no Sec-Fetch-Site/Origin: refused");
+  assert.equal((await post({ origin: "https://w.example", "sec-fetch-site": "same-origin" })).status, 401, "no cookie");
+  assert.equal((await post({ authorization: `Bearer ${SECRET}` })).status, 401, "the app's secret can't change points");
+  assert.equal(env.TOKENS.ops.put, 0);
+  assert.equal((await post({ "x-lhs-auth": "dash" })).status, 303, "scripts can, with the dashboard password");
+  assert.equal((await req(env, "GET", "/league.json")).data.teams[3].points, 10);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (globalThis.__day) {
   const d = globalThis.__day;
