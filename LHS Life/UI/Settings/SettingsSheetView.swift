@@ -54,8 +54,10 @@ struct SettingsSheetView: View {
                 apExamSection
                 myInfoSection
                 classesSection
+                remindersSection
+                asbSection
+                lockScreenSection
                 appIconSection
-                alertsSection
                 mapSection
                 #if DEBUG
                 debugSection
@@ -290,80 +292,86 @@ struct SettingsSheetView: View {
 
     // MARK: - Alerts
 
-    private var alertsSection: some View {
-        Group {
-            Section {
-                Picker("Live Activities", selection: $settings.liveActivityMode) {
-                    ForEach(LiveActivityMode.allCases, id: \.rawValue) { mode in
-                        Text(mode.label).tag(mode)
-                    }
+    // Reminders first: the three times people come here to set, with ASB's
+    // reminders right under them. Then the Lock Screen, then the holiday
+    // icon, when it shows.
+    private var remindersSection: some View {
+        // One row per reminder, each showing its status at a glance. The
+        // toggle and time live one tap away: inline, three toggles each
+        // trailed by a time row read as one undifferentiated list, and the
+        // "Remind Morning Of" labels repeated without saying what for.
+        Section {
+            reminderRow(
+                "Professional Dress",
+                icon: SlantedRowIcon(image: "prodress-icon"),
+                isOn: $settings.professionalDressNotificationsEnabled,
+                minutes: $settings.professionalDressReminderMinutes
+            )
+            reminderRow(
+                "Late Start",
+                icon: SlantedRowIcon(image: "clock-icon"),
+                isOn: $settings.lateStartNotificationsEnabled,
+                minutes: $settings.lateStartReminderMinutes
+            )
+            reminderRow(
+                "Home Games",
+                // The Sports tab's own trophy, on the app's slant.
+                icon: SlantedRowIcon(image: AppTab.sports.iconName),
+                isOn: $settings.homeGameNotificationsEnabled,
+                minutes: $settings.homeGameReminderMinutes
+            )
+        } header: {
+            Text("Reminders")
+        }
+    }
+
+    private var lockScreenSection: some View {
+        Section {
+            Picker("Live Activities", selection: $settings.liveActivityMode) {
+                ForEach(LiveActivityMode.allCases, id: \.rawValue) { mode in
+                    Text(mode.label).tag(mode)
                 }
-                .pickerStyle(.menu)
-                .onChange(of: settings.liveActivityMode) { _, _ in HapticEngine.shared.tick() }
-                LiveActivityPreviewButton()
-            } header: {
-                Text("Lock Screen")
-            } footer: {
-                // A preview that couldn't start says why; otherwise, what
-                // Live Activities are. iPad has no Dynamic Island.
-                Text(LiveActivityService.shared.previewFailure
-                     ?? (UIDevice.current.userInterfaceIdiom == .pad
-                         ? "Pin your live bell schedule to your Lock Screen."
-                         : "Pin your live bell schedule to your Lock Screen and Dynamic Island."))
             }
+            .pickerStyle(.menu)
+            .onChange(of: settings.liveActivityMode) { _, _ in HapticEngine.shared.tick() }
+            LiveActivityPreviewButton()
+        } header: {
+            Text("Lock Screen")
+        } footer: {
+            // A preview that couldn't start says why; otherwise, what
+            // Live Activities are. iPad has no Dynamic Island.
+            Text(LiveActivityService.shared.previewFailure
+                 ?? (UIDevice.current.userInterfaceIdiom == .pad
+                     ? "Pin your live bell schedule to your Lock Screen."
+                     : "Pin your live bell schedule to your Lock Screen and Dynamic Island."))
+        }
+    }
 
-            // One row per reminder, each showing its status at a glance. The
-            // toggle and time live one tap away: inline, three toggles each
-            // trailed by a time row read as one undifferentiated list, and the
-            // "Remind Morning Of" labels repeated without saying what for.
+    @ViewBuilder
+    private var asbSection: some View {
+        // ASB is student leadership only — hidden entirely for staff and
+        // parents rather than shown-and-disabled, since there's no path by
+        // which a non-student would want it.
+        if settings.isStudent {
             Section {
-                reminderRow(
-                    "Professional Dress",
-                    symbol: "briefcase.fill", tint: .lsDestructive,
-                    isOn: $settings.professionalDressNotificationsEnabled,
-                    minutes: $settings.professionalDressReminderMinutes
-                )
-                reminderRow(
-                    "Late Start",
-                    // The class color picker's purple, so the app has one purple.
-                    symbol: "alarm.fill", tint: .lsGold,
-                    isOn: $settings.lateStartNotificationsEnabled,
-                    minutes: $settings.lateStartReminderMinutes
-                )
-                reminderRow(
-                    "Home Games",
-                    symbol: "sportscourt.fill", tint: .lsBlue,
-                    isOn: $settings.homeGameNotificationsEnabled,
-                    minutes: $settings.homeGameReminderMinutes
-                )
+                Toggle("ASB Member", isOn: $settings.isASBMember)
+                    .onChange(of: settings.isASBMember) { _, _ in HapticEngine.shared.tap() }
+
+                if settings.isASBMember {
+                    // Inline, tappable, one tap per state — deliberately not a
+                    // sub-screen. Five weekdays with three states each is a
+                    // grid, and a grid wants to be seen all at once; burying it
+                    // behind a disclosure turns "glance and adjust" into
+                    // "navigate, adjust, go back."
+                    ASBWorkingDaysRow(settings: settings)
+                        .listRowInsets(EdgeInsets(top: LS.sm, leading: LS.md,
+                                                  bottom: LS.sm, trailing: LS.md))
+                }
             } header: {
-                Text("Reminders")
-            }
-
-            // ASB is student leadership only — hidden entirely for staff and
-            // parents rather than shown-and-disabled, since there's no path by
-            // which a non-student would want it.
-            if settings.isStudent {
-                Section {
-                    Toggle("ASB Member", isOn: $settings.isASBMember)
-                        .onChange(of: settings.isASBMember) { _, _ in HapticEngine.shared.tap() }
-
-                    if settings.isASBMember {
-                        // Inline, tappable, one tap per state — deliberately not a
-                        // sub-screen. Five weekdays with three states each is a
-                        // grid, and a grid wants to be seen all at once; burying it
-                        // behind a disclosure turns "glance and adjust" into
-                        // "navigate, adjust, go back."
-                        ASBWorkingDaysRow(settings: settings)
-                            .listRowInsets(EdgeInsets(top: LS.sm, leading: LS.md,
-                                                      bottom: LS.sm, trailing: LS.md))
-                    }
-                } header: {
-                    Text("ASB")
-                } footer: {
-                    if settings.isASBMember {
-                        Text("Reminders for Student Store and morning announcements on the days you work.")
-                    }
+                Text("ASB")
+            } footer: {
+                if settings.isASBMember {
+                    Text("Reminders for Student Store and morning announcements on the days you work.")
                 }
             }
         }
@@ -373,7 +381,7 @@ struct SettingsSheetView: View {
     /// or "Off"). Just the time: "9:00 PM, night before" wrapped to a second
     /// line on some rows and not others. Opens ReminderDetailView.
     private func reminderRow(
-        _ title: String, symbol: String, tint: Color,
+        _ title: String, icon: some View,
         isOn: Binding<Bool>, minutes: Binding<Int>
     ) -> some View {
         NavigationLink {
@@ -385,7 +393,7 @@ struct SettingsSheetView: View {
                 Label {
                     Text(title)
                 } icon: {
-                    SettingsRowIcon(symbol: symbol, tint: tint)
+                    icon
                 }
             }
         }
@@ -801,6 +809,29 @@ private struct ReminderDetailView: View {
                 minutes = (c.hour ?? 21) * 60 + (c.minute ?? 0)
             }
         )
+    }
+}
+
+/// A Settings row icon drawn from one of our own icons, white on a dark
+/// grey slant instead of a rounded square, sized to sit inside it.
+private struct SlantedRowIcon: View {
+    let image: String
+
+    var body: some View {
+        Image(image)
+            .resizable()
+            .renderingMode(.template)
+            .scaledToFit()
+            .frame(width: 20, height: 20)
+            .foregroundStyle(.white)
+            .frame(width: 28, height: 28)
+            .background {
+                // A little wider than the square icons, so the slant's
+                // points line up with their edges.
+                LSSlant()
+                    .fill(Color(white: 0.24))
+                    .padding(.horizontal, -2)
+            }
     }
 }
 

@@ -101,6 +101,7 @@ struct PhoneHeader: ViewModifier {
                             .accessibilityLabel("Campus Map")
                     }
                     Button {
+                        SettingsTip().invalidate(reason: .actionPerformed)
                         config.onSettings()
                     } label: {
                         InitialsAvatar(email: settings.schoolEmail, size: 32)
@@ -116,6 +117,17 @@ struct PhoneHeader: ViewModifier {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    // Anchored a little left of the avatar's center: right
+                    // at the screen's edge there's no room for the arrow
+                    // below, and iOS flips the tip out sideways over the
+                    // greeting instead.
+                    .overlay(alignment: .leading) {
+                        Color.clear
+                            .frame(width: 1, height: LS.toolbarButtonHeight)
+                            .padding(.leading, LS.md)
+                            .allowsHitTesting(false)
+                            .settingsTip(arrowEdge: .top)
+                    }
                 }
             }
         }

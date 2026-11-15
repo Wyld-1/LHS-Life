@@ -48,11 +48,19 @@ struct LaSalle_ScheduleApp: App {
         // can't land on top of the switch and undo it.
         UserSettings.shared.applyFeatureDefaultsOnce()
 
+        // At most one tip a day, so the Contacts tip comes the day after
+        // the Settings tip (see AppTips).
+        var tipFrequency = Tips.ConfigurationOption.DisplayFrequency.daily
         #if DEBUG
-        // -resetTips YES shows every tip again, for checking how they look.
-        if UserDefaults.standard.bool(forKey: "resetTips") { try? Tips.resetDatastore() }
+        // -resetTips YES shows every tip again; -tipsImmediate YES drops the
+        // one-a-day wait, for checking how they look.
+        if UserDefaults.standard.bool(forKey: "resetTips") {
+            try? Tips.resetDatastore()
+            UserDefaults.standard.removeObject(forKey: SettingsTip.finishLoggedKey)
+        }
+        if UserDefaults.standard.bool(forKey: "tipsImmediate") { tipFrequency = .immediate }
         #endif
-        try? Tips.configure([.displayFrequency(.immediate)])
+        try? Tips.configure([.displayFrequency(tipFrequency)])
 
         Task { @MainActor in HapticEngine.shared.prepare() }
         UNUserNotificationCenter.current().delegate = NotificationDelegate.shared

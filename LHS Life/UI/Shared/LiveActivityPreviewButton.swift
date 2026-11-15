@@ -47,17 +47,3 @@ struct LiveActivityPreviewButton: View {
         return "Lock your \(device) to see it."
     }
 }
-
-/// The white symbol on a colored rounded square that Settings rows lead with.
-struct SettingsRowIcon: View {
-    let symbol: String
-    let tint: Color
-
-    var body: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(.white)
-            .frame(width: 28, height: 28)
-            .background(tint, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-    }
-}

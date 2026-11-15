@@ -18,6 +18,7 @@
 //
 
 import SwiftUI
+import TipKit
 
 struct iPadRail: View {
 
@@ -57,15 +58,23 @@ struct iPadRail: View {
             Spacer(minLength: LS.sm)
 
             RailButton(title: "Homework", isSelected: false, tint: Color.lsBlue, action: onHomeworkTap) {
-                Image(systemName: "checklist")
-                    .font(.system(size: 26, weight: .medium))
+                // Our own checklist, drawn to match the tab icons above it.
+                Image("homework-icon")
+                    .resizable()
+                    .renderingMode(.template)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: RailTabIcon.assetSize, height: RailTabIcon.assetSize)
             }
             .keyboardShortcut("n", modifiers: .command)
 
-            RailButton(title: "Settings", isSelected: false, fillsCell: false, action: onSettingsTap) {
+            RailButton(title: "Settings", isSelected: false, fillsCell: false) {
+                SettingsTip().invalidate(reason: .actionPerformed)
+                onSettingsTap()
+            } icon: {
                 RailAvatar(showBadge: showSettingsBadge)
             }
             .keyboardShortcut(",", modifiers: .command)
+            .settingsTip(arrowEdge: .leading)
         }
         .padding(.top, LS.sm)
         // Measured from the screen's edge, to match the room on either side
@@ -182,16 +191,21 @@ private struct RailButton<Icon: View>: View {
 private struct RailTabIcon: View {
     let tab: AppTab
 
+    /// Our own icons' size. The rail's cells stay 36 tall (RailButton), so
+    /// the icons sit smaller with a little more air instead of shrinking
+    /// the rail.
+    static let assetSize: CGFloat = 33
+
     var body: some View {
         if tab.isCustomAsset {
             Image(tab.iconName)
                 .resizable()
                 .renderingMode(.template)
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 36, height: 36)
+                .frame(width: Self.assetSize, height: Self.assetSize)
         } else {
             Image(systemName: tab.iconName)
-                .font(.system(size: 26, weight: .medium))
+                .font(.system(size: 24, weight: .medium))
         }
     }
 }
@@ -201,7 +215,7 @@ private struct RailAvatar: View {
     let showBadge: Bool
 
     var body: some View {
-        InitialsAvatar(email: settings.schoolEmail, size: 34)
+        InitialsAvatar(email: settings.schoolEmail, size: 32)
             .accessibilityHidden(true)
             .overlay(alignment: .topTrailing) {
                 if showBadge {

@@ -10,6 +10,7 @@
 //
 
 import SwiftUI
+import TipKit
 import StoreKit   // requestReview
 internal import WebKit
 
@@ -210,6 +211,10 @@ struct AppTabContainer: View {
         }
         .overlay { EasterEggOverlay() }
         .modifier(AppIconIntroOverlay(isPresented: $showIconIntro))
+        // No tip on top of the icon card; they come back once it's gone.
+        .onChange(of: showIconIntro, initial: true) { _, showing in
+            TipGate.isPaused = showing
+        }
         #if DEBUG
         // Under -demoClock the system clock can't follow the fake one — the
         // simulator's status-bar override is frozen and misreads the year —
