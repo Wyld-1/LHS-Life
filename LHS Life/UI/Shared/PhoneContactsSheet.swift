@@ -89,7 +89,11 @@ struct PhoneContactsSheet: View {
         ForEach(contacts, id: \.number) { contact in
             Button { makeCall(contact.number) } label: {
                 HStack(alignment: contact.detail == nil ? .center : .firstTextBaseline, spacing: LS.md) {
-                    Image(systemName: "phone.fill")
+                    Image("phone-icon")
+                        .resizable()
+                        .renderingMode(.template)
+                        .scaledToFit()
+                        .frame(width: 20, height: 20)
                         .foregroundStyle(contact.color)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(contact.label)

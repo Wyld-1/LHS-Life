@@ -37,12 +37,10 @@ extension Color {
     static let lsTeal           = Color(light: "#0E8C7A", dark: "#2DD4BF")  // Counseling/Guidance
 
     // MARK: Palette color → SwiftUI Color
-    // NOTE: period/subject colors (ColorPalette) are a separate, user-chosen
-    // palette (the color-picker grid in Settings) — not part of the light/
-    // dark token system above. Not touched here; those are fixed brand-ish
-    // accent swatches the user picks per-period, expected to read the same
-    // regardless of appearance, same as how a label-maker's colors don't
-    // change with the room lighting.
+    // NOTE: period colors (ColorPalette) are a separate palette, one fixed
+    // color per period number — not part of the light/dark token system
+    // above. They read the same in either appearance, the way a label-maker's
+    // colors don't change with the room lighting.
     static func paletteColor(at index: Int) -> Color {
         Color(hex: ColorPalette.color(at: index).hex)
     }
@@ -386,7 +384,8 @@ struct LSToolbarButton: View {
 
     @ViewBuilder private var icon: some View {
         if asset {
-            Image(systemName).resizable().scaledToFit().frame(width: 26, height: 26)
+            Image(systemName).resizable().renderingMode(.template).scaledToFit()
+                .frame(width: 26, height: 26)
         } else {
             Image(systemName: systemName).font(.system(size: 20, weight: .regular))
         }
@@ -434,6 +433,47 @@ struct LSGlassGroup<Content: View>: View {
         } else {
             content()
         }
+    }
+}
+
+/// Sizes for LSSlantIcon: one of our icons with a slant behind its right
+/// half, on Settings' rows and Sports' section headers. The slant starts at the icon's middle and is centered on it vertically, so it
+/// reads as the icon's filled right side carried past it, like a slightly
+/// misregistered print. (Tried: a slant spilling out on both sides, and one
+/// larger all round, which shrank the icon back into a badge.)
+enum LSSlantMark {
+    static let icon: CGFloat = 26
+    static let start: CGFloat = icon / 2
+    static let width: CGFloat = 22
+    static let height: CGFloat = 22
+    /// Icon plus the slant past it: the width a row's mark takes up.
+    static var markWidth: CGFloat { start + width }
+    /// Subtle on purpose: the icon leads, the slant just marks the row.
+    static let color = Color(white: 0.24)
+}
+
+/// One of our own icons, white, with a dark grey slant behind its right
+/// half: Settings' rows and Sports' section headers. Our icons are filled on the right, and the slant
+/// echoes that, set off to the right like a slightly misregistered print.
+struct LSSlantIcon: View {
+    let asset: String
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            LSSlant()
+                .fill(LSSlantMark.color)
+                .frame(width: LSSlantMark.width, height: LSSlantMark.height)
+                .offset(x: LSSlantMark.start)
+            Image(asset)
+                .resizable()
+                .renderingMode(.template)
+                .scaledToFit()
+                .foregroundStyle(.white)
+                .frame(width: LSSlantMark.icon, height: LSSlantMark.icon)
+        }
+        .frame(width: LSSlantMark.markWidth,
+               height: max(LSSlantMark.icon, LSSlantMark.height),
+               alignment: .leading)
     }
 }
 

@@ -158,7 +158,7 @@ final class ScheduleEngineTests: XCTestCase {
     func test_disabledPeriod_isSkipped() {
         var settings = makeDefaultSettings()
         if let idx = settings.periodConfigs.firstIndex(where: { $0.id == 1 }) {
-            settings.periodConfigs[idx] = PeriodConfig(id: 1, customName: "", colorIndex: 1, isEnabled: false)
+            settings.periodConfigs[idx] = PeriodConfig(id: 1, customName: "", isEnabled: false)
         }
         let date = makeDate(year: 2026, month: 5, day: 5, hour: 8, minute: 25)
         let result = ScheduleEngine.state(for: date, schedule: referenceSchedule, settings: settings)
@@ -194,7 +194,7 @@ final class ScheduleEngineTests: XCTestCase {
     func test_displayName_usesCustomName() {
         var settings = makeDefaultSettings()
         if let idx = settings.periodConfigs.firstIndex(where: { $0.id == 1 }) {
-            settings.periodConfigs[idx] = PeriodConfig(id: 1, customName: "Chemistry", colorIndex: 1, isEnabled: true)
+            settings.periodConfigs[idx] = PeriodConfig(id: 1, customName: "Chemistry", isEnabled: true)
         }
         let date = makeDate(year: 2026, month: 5, day: 5, hour: 8, minute: 25)
         let result = ScheduleEngine.state(for: date, schedule: referenceSchedule, settings: settings)
@@ -206,7 +206,7 @@ final class ScheduleEngineTests: XCTestCase {
     func test_displayName_fallsBackToPeriodName() {
         var settings = makeDefaultSettings()
         if let idx = settings.periodConfigs.firstIndex(where: { $0.id == 1 }) {
-            settings.periodConfigs[idx] = PeriodConfig(id: 1, customName: "", colorIndex: 1, isEnabled: true)
+            settings.periodConfigs[idx] = PeriodConfig(id: 1, customName: "", isEnabled: true)
         }
         let date = makeDate(year: 2026, month: 5, day: 5, hour: 8, minute: 25)
         let result = ScheduleEngine.state(for: date, schedule: referenceSchedule, settings: settings)

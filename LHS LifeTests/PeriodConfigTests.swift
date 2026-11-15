@@ -11,28 +11,28 @@ final class PeriodConfigTests: XCTestCase {
     // MARK: 7.1 displayName uses customName when set
 
     func test_displayName_usesCustomName() {
-        let config = PeriodConfig(id: 3, customName: "Chemistry", colorIndex: 0, isEnabled: true)
+        let config = PeriodConfig(id: 3, customName: "Chemistry", isEnabled: true)
         XCTAssertEqual(config.displayName, "Chemistry")
     }
 
     // MARK: 7.2 displayName falls back to "Period N" when customName is empty
 
     func test_displayName_emptyCustomName_fallsBack() {
-        let config = PeriodConfig(id: 3, customName: "", colorIndex: 0, isEnabled: true)
+        let config = PeriodConfig(id: 3, customName: "", isEnabled: true)
         XCTAssertEqual(config.displayName, "Period 3")
     }
 
     // MARK: 7.3 displayName falls back when customName is whitespace
 
     func test_displayName_whitespaceCustomName_fallsBack() {
-        let config = PeriodConfig(id: 3, customName: "   ", colorIndex: 0, isEnabled: true)
+        let config = PeriodConfig(id: 3, customName: "   ", isEnabled: true)
         XCTAssertEqual(config.displayName, "Period 3")
     }
 
     // MARK: 7.4 Period 0 falls back to "Period 0"
 
     func test_displayName_period0_fallsBack() {
-        let config = PeriodConfig(id: 0, customName: "", colorIndex: 0, isEnabled: true)
+        let config = PeriodConfig(id: 0, customName: "", isEnabled: true)
         XCTAssertEqual(config.displayName, "Period 0")
     }
 
@@ -62,15 +62,24 @@ final class PeriodConfigTests: XCTestCase {
         }
     }
 
-    // MARK: 7.9 defaults — color indices avoid Slate (index 0), LaSalle Blue
-    // fills the "no custom color" slots instead. Was [0,1,2,3,4,5,6,7,0] before
-    // Lion asked for gray removed as a default/pickable color this session.
+    // MARK: Colors are fixed by period number: crimson, the rainbow, rose.
 
     func test_defaults_colorIndices() {
-        let expected = [6, 1, 2, 3, 4, 5, 6, 7, 6]
+        let expected = [0, 1, 2, 3, 4, 5, 6, 7, 8]
         for (i, expectedIndex) in expected.enumerated() {
             XCTAssertEqual(PeriodConfig.defaults[i].colorIndex, expectedIndex,
                            "Period \(i) colorIndex should be \(expectedIndex)")
         }
+    }
+
+    // Saved data from when colors were picked still carries "colorIndex".
+    // It must still decode, and the color comes from the period number.
+
+    func test_decodesLegacyColorIndex_andIgnoresIt() throws {
+        let json = #"{"id":3,"customName":"Chemistry","colorIndex":7,"isEnabled":true}"#
+        let config = try JSONDecoder().decode(PeriodConfig.self, from: Data(json.utf8))
+        XCTAssertEqual(config.customName, "Chemistry")
+        XCTAssertTrue(config.isEnabled)
+        XCTAssertEqual(config.colorIndex, 3, "Period 3 is always Gold")
     }
 }

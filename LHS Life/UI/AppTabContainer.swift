@@ -307,9 +307,6 @@ struct AppTabContainer: View {
             SettingsSheetView(settings: settings)
                 .frame(width: 0, height: 0).opacity(0)
                 .allowsHitTesting(false).clipped()
-            ColorPickerPrewarm()
-                .frame(width: 0, height: 0).opacity(0)
-                .allowsHitTesting(false).clipped()
         }
         .sheet(isPresented: $showSettings) {
             SettingsSheetView(settings: settings)

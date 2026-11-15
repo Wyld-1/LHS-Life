@@ -52,4 +52,11 @@ final class ColorPaletteTests: XCTestCase {
         XCTAssertEqual(ColorPalette.color(at: 6).name, "LaSalle Blue")
         XCTAssertEqual(ColorPalette.color(at: 6).hex, "#3A6FD8")
     }
+
+    // Period numbers sit on these colors: white only on the dark ones.
+
+    func test_prefersWhiteText_onlyOnDarkColors() {
+        let white = ColorPalette.colors.filter(\.prefersWhiteText).map(\.name)
+        XCTAssertEqual(white, ["Crimson", "LaSalle Blue"])
+    }
 }

@@ -219,13 +219,21 @@ screen with Remind Me, Time, and Arrives ("Night before" / "Morning of").
 
 ### 3.7 Settings
 In order: My Info (a Class Of menu: Enter Year…, the four classes in school,
-seniors first, then Not a Student; the current choice is checked), My Classes (name, color, on/off
-for periods 0–8), App Icon (holiday windows only), Lock Screen (Live
-Activities mode, Preview Live Activities; footer "Pin your live bell schedule
-to your Lock Screen and Dynamic Island", Lock Screen only on iPad), Reminders,
-ASB (members choose work days as glass capsules that flow together), Map,
-Sign Out, Privacy Policy, Rate LHS Life. Footer: "LHS Life 1.2.1 · La Salle
-High School · Yakima".
+seniors first, then Not a Student; the current choice is checked), My Classes
+(name and on/off for periods 0–8, each led by its number on the period's
+color), Reminders, ASB (members choose work days as glass capsules that flow
+together), Lock Screen (Live Activities mode, Preview Live Activities; footer
+"Pin your live bell schedule to your Lock Screen and Dynamic Island", Lock
+Screen only on iPad), App Icon (holiday windows only), Map, Sign Out, Privacy
+Policy, Rate LHS Life. Footer: "LHS Life 1.2.1 · La Salle High School ·
+Yakima".
+
+Rows with an icon use one of our own (cap, pro dress, clock, trophy,
+megaphone, bell, pin, map) in white, with a dark grey slant behind its right
+half, echoing the icons' filled right sides. No SF Symbols: Preview Live
+Activities keeps the icon's space empty so it lines up under Live
+Activities, and the About links have none. No circles: the ASB legend marks
+are small slants too.
 
 ### 3.8 Holiday app icons
 - Classic is the main icon. Halloween (October), Thanksgiving (Nov 1 through
@@ -300,7 +308,7 @@ High School · Yakima".
 
 | # | Name | Hex |
 |---|---|---|
-| 0 | Slate | #94A3B8 |
+| 0 | Crimson | #B3202E |
 | 1 | Coral | #FF6B6B |
 | 2 | Peach | #FB923C |
 | 3 | Gold | #F5B800 |
@@ -311,8 +319,10 @@ High School · Yakima".
 | 8 | Rose | #F472B6 |
 | 9 | Teal | #2DD4BF |
 
-Default class colors run in rainbow order from period 1; periods 0 and 8 start
-off.
+Class colors are fixed by period number and can't be changed: 0 Crimson, then
+the rainbow from period 1 (Coral, Peach, Gold, Mint, Sky, LaSalle Blue,
+Lavender), 8 Rose. Teal is unused. Period numbers are black on their color,
+white on the dark ones (Crimson, LaSalle Blue). Periods 0 and 8 start off.
 
 ### Haptics (`HapticEngine.shared`)
 
@@ -320,5 +330,5 @@ off.
 |---|---|
 | `tap()` light impact | Toggles, buttons |
 | `bump()` medium impact | Header, larger actions |
-| `tick()` selection | Picking colors, classes, icons, menu values |
+| `tick()` selection | Picking classes, icons, menu values |
 | `success()` | Homework saved, confirmations |

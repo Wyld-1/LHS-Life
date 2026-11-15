@@ -89,7 +89,7 @@ struct PhoneHeader: ViewModifier {
                 contextualButton
 
                 LSHeaderCapsule {
-                    LSToolbarButton(systemName: "phone.fill") {
+                    LSToolbarButton(image: "phone-icon") {
                         ContactsTip().invalidate(reason: .actionPerformed)
                         config.onPhone()
                     }

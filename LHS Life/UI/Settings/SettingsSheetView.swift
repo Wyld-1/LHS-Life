@@ -182,7 +182,7 @@ struct SettingsSheetView: View {
 
     private var myInfoSection: some View {
         Section("My Info") {
-            LabeledContent("Class Of") {
+            LabeledContent {
                 Menu {
                     Button("Enter Year...") {
                         // Restores the last real year for someone who tapped
@@ -229,6 +229,8 @@ struct SettingsSheetView: View {
                     }
                     .foregroundStyle(.tint)
                 }
+            } label: {
+                SettingsLabel("Class Of", icon: "cap-icon")
             }
         }
     }
@@ -303,20 +305,20 @@ struct SettingsSheetView: View {
         Section {
             reminderRow(
                 "Professional Dress",
-                icon: SlantedRowIcon(image: "prodress-icon"),
+                icon: "prodress-icon",
                 isOn: $settings.professionalDressNotificationsEnabled,
                 minutes: $settings.professionalDressReminderMinutes
             )
             reminderRow(
                 "Late Start",
-                icon: SlantedRowIcon(image: "clock-icon"),
+                icon: "clock-icon",
                 isOn: $settings.lateStartNotificationsEnabled,
                 minutes: $settings.lateStartReminderMinutes
             )
             reminderRow(
                 "Home Games",
-                // The Sports tab's own trophy, on the app's slant.
-                icon: SlantedRowIcon(image: AppTab.sports.iconName),
+                // The Sports tab's own trophy.
+                icon: AppTab.sports.iconName,
                 isOn: $settings.homeGameNotificationsEnabled,
                 minutes: $settings.homeGameReminderMinutes
             )
@@ -327,10 +329,12 @@ struct SettingsSheetView: View {
 
     private var lockScreenSection: some View {
         Section {
-            Picker("Live Activities", selection: $settings.liveActivityMode) {
+            Picker(selection: $settings.liveActivityMode) {
                 ForEach(LiveActivityMode.allCases, id: \.rawValue) { mode in
                     Text(mode.label).tag(mode)
                 }
+            } label: {
+                SettingsLabel("Live Activities", icon: "bell-icon")
             }
             .pickerStyle(.menu)
             .onChange(of: settings.liveActivityMode) { _, _ in HapticEngine.shared.tick() }
@@ -354,7 +358,9 @@ struct SettingsSheetView: View {
         // which a non-student would want it.
         if settings.isStudent {
             Section {
-                Toggle("ASB Member", isOn: $settings.isASBMember)
+                Toggle(isOn: $settings.isASBMember) {
+                    SettingsLabel("ASB Member", icon: "megaphone-icon")
+                }
                     .onChange(of: settings.isASBMember) { _, _ in HapticEngine.shared.tap() }
 
                 if settings.isASBMember {
@@ -381,7 +387,7 @@ struct SettingsSheetView: View {
     /// or "Off"). Just the time: "9:00 PM, night before" wrapped to a second
     /// line on some rows and not others. Opens ReminderDetailView.
     private func reminderRow(
-        _ title: String, icon: some View,
+        _ title: String, icon: String,
         isOn: Binding<Bool>, minutes: Binding<Int>
     ) -> some View {
         NavigationLink {
@@ -390,11 +396,7 @@ struct SettingsSheetView: View {
             LabeledContent {
                 Text(isOn.wrappedValue ? ReminderTime.time(minutes.wrappedValue) : "Off")
             } label: {
-                Label {
-                    Text(title)
-                } icon: {
-                    icon
-                }
+                SettingsLabel(title, icon: icon)
             }
         }
     }
@@ -403,7 +405,9 @@ struct SettingsSheetView: View {
 
     private var mapSection: some View {
         Section("Map") {
-            Toggle("Show Map Button", isOn: $settings.showMapTab)
+            Toggle(isOn: $settings.showMapTab) {
+                SettingsLabel("Show Map Button", icon: "pinned-icon")
+            }
                 .onChange(of: settings.showMapTab) { _, _ in HapticEngine.shared.tap() }
 
             Button {
@@ -417,7 +421,7 @@ struct SettingsSheetView: View {
                     showMapSheet = true
                 }
             } label: {
-                Label("Open Campus Map", systemImage: "map.fill")
+                SettingsLabel("Open Campus Map", icon: AppTab.map.iconName)
             }
         }
     }
@@ -565,44 +569,17 @@ struct SettingsSheetView: View {
 private struct PeriodRow: View {
 
     @Binding var config: PeriodConfig
-    @State private var showColorPicker = false
 
     var body: some View {
         HStack(spacing: LS.md) {
-            Text(String(config.id))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.tertiary)
-                .frame(width: 14, alignment: .center)
-
-            Button {
-                showColorPicker = true
-            } label: {
-                Circle()
-                    .fill(Color.paletteColor(for: config))
-                    .frame(width: 22, height: 22)
-                    .lsSphereRim()
-            }
-            .buttonStyle(.plain)
-            .opacity(config.isEnabled ? 1.0 : 0.4)
-            .popover(isPresented: $showColorPicker, arrowEdge: .bottom) {
-                ColorPickerPopup(selectedIndex: config.colorIndex) { index in
-                    config = PeriodConfig(id: config.id, customName: config.customName,
-                                          colorIndex: index, isEnabled: config.isEnabled)
-                    showColorPicker = false
-                    HapticEngine.shared.tick()
-                }
-                .presentationCompactAdaptation(.popover)
-            }
+            // The period's number on its color: the color is fixed by the
+            // number, so the two read as one mark, like the week strip's day.
+            PeriodMark(config: config)
 
             // Always editable — no tap-to-edit state, no focus juggling. The
             // placeholder carries the period number when there's no name yet.
             TextField(config.id == 0 ? "Period 0" : "Period \(config.id)",
-                      text: Binding(
-                        get: { config.customName },
-                        set: { config = PeriodConfig(id: config.id, customName: $0,
-                                                     colorIndex: config.colorIndex,
-                                                     isEnabled: config.isEnabled) }
-                      ))
+                      text: $config.customName)
             .foregroundStyle(config.isEnabled ? Color.primary : Color.secondary)
             .submitLabel(.done)
 
@@ -656,9 +633,10 @@ private struct ASBWorkingDaysRow: View {
             VStack(alignment: .leading, spacing: LS.xs) {
                 ForEach(ASBDayMode.allCases.filter { $0 != .off }, id: \.rawValue) { m in
                     HStack(spacing: LS.xs) {
-                        Circle()
+                        // A small slant, not a dot, like every other mark here.
+                        LSSlant()
                             .fill(Color(hex: m.color))
-                            .frame(width: 8, height: 8)
+                            .frame(width: 12, height: 8)
                         Text(m.label)
                             .font(.lsCaption)
                             .foregroundStyle(.secondary)
@@ -705,68 +683,9 @@ private struct WorkDayCapsuleStyle: ViewModifier {
     }
 }
 
-// MARK: - Color Picker Popup
-
-private struct ColorPickerPopup: View {
-    let selectedIndex: Int
-    let onSelect: (Int) -> Void
-
-    // Sized so the grid exactly fills the frame: 5 × 34 + 4 × 10 + 2 × 14 = 238.
-    private static let dot: CGFloat = 34
-    private static let gap: CGFloat = 10
-    private static let inset: CGFloat = 14
-    private static let width: CGFloat = (dot * 5) + (gap * 4) + (inset * 2)
-
-    private let columns = Array(repeating: GridItem(.fixed(34), spacing: 10), count: 5)
-
-    var body: some View {
-        LazyVGrid(columns: columns, spacing: Self.gap) {
-            ForEach(ColorPalette.colors) { paletteColor in
-                let color = Color(hex: paletteColor.hex)
-                let isSelected = paletteColor.id == selectedIndex
-                Button { onSelect(paletteColor.id) } label: {
-                    Circle()
-                        .fill(color)
-                        .frame(width: Self.dot, height: Self.dot)
-                        .lsSphereRim()
-                        .overlay {
-                            if isSelected {
-                                Circle().strokeBorder(Color.white, lineWidth: 2.5)
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundStyle(.white)
-                            }
-                        }
-                        .lsTintShadow(color, opacity: isSelected ? 0.55 : 0.30)
-                }
-                .buttonStyle(.plain)
-                .animation(.lsSnappy, value: isSelected)
-            }
-        }
-        .padding(Self.inset)
-        .frame(width: Self.width)
-        // SwiftUI gives no API for the popover's arrow color — presentation
-        // background paints the content rect only, and the system keeps
-        // drawing the arrow from its own backdrop. Over-extending the
-        // background with negative padding bleeds it into the arrow's area.
-        .background(Color.lsSurface.padding(-80))
-    }
-}
-
 #Preview {
     SettingsSheetView(settings: UserSettings.shared)
         .environment(CalendarStore())
-}
-
-// MARK: - Pre-warm
-
-struct ColorPickerPrewarm: View {
-    @State private var dummy = false
-    @FocusState private var dummyFocus: Bool
-    var body: some View {
-        TextField("", text: .constant("")).focused($dummyFocus)
-        Color.clear.popover(isPresented: $dummy) { Color.clear.frame(width: 1, height: 1) }
-    }
 }
 
 // MARK: - Reminder detail
@@ -812,26 +731,54 @@ private struct ReminderDetailView: View {
     }
 }
 
-/// A Settings row icon drawn from one of our own icons, white on a dark
-/// grey slant instead of a rounded square, sized to sit inside it.
-private struct SlantedRowIcon: View {
-    let image: String
+// MARK: - Row marks
+
+/// A row's title with its LSSlantIcon, in the primary color even inside
+/// a Button, which would otherwise tint it blue. With no icon, the icon's
+/// space stays empty, so a follow-on row's title lines up with the row
+/// above it (Preview Live Activities under Live Activities).
+struct SettingsLabel: View {
+    let title: String
+    let icon: String?
+    var titleColor: Color = .primary
+
+    init(_ title: String, icon: String?, titleColor: Color = .primary) {
+        self.title = title
+        self.icon = icon
+        self.titleColor = titleColor
+    }
 
     var body: some View {
-        Image(image)
-            .resizable()
-            .renderingMode(.template)
-            .scaledToFit()
-            .frame(width: 20, height: 20)
-            .foregroundStyle(.white)
-            .frame(width: 28, height: 28)
-            .background {
-                // A little wider than the square icons, so the slant's
-                // points line up with their edges.
-                LSSlant()
-                    .fill(Color(white: 0.24))
-                    .padding(.horizontal, -2)
+        Label {
+            Text(title).foregroundStyle(titleColor)
+        } icon: {
+            if let icon {
+                LSSlantIcon(asset: icon)
+            } else {
+                Color.clear.frame(width: LSSlantMark.markWidth, height: LSSlantMark.icon)
             }
+        }
+    }
+}
+
+/// A class's period number in white on that period's color, the same slant
+/// as the row icons so the whole list lines up.
+private struct PeriodMark: View {
+    let config: PeriodConfig
+
+    var body: some View {
+        Text(String(config.id))
+            .font(.system(size: 16, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            // Black, like the week strip's date on gold, except on the dark
+            // colors (Crimson, LaSalle Blue): white failed contrast on all
+            // the light ones (1.8–2.8 to 1).
+            .foregroundStyle(ColorPalette.color(at: config.colorIndex).prefersWhiteText
+                             ? Color.white : Color.black)
+            .frame(width: LSSlantMark.markWidth, height: LSSlantMark.height)
+            .background(LSSlant().fill(Color.paletteColor(for: config)))
+            .opacity(config.isEnabled ? 1 : 0.4)
+            .accessibilityHidden(true)
     }
 }
 

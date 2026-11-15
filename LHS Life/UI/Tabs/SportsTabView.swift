@@ -555,13 +555,14 @@ private struct SportsMessage: View {
 
 private struct SportsSectionHeader: View {
     let title: String
-    var symbol: String? = nil
+    /// One of our icons.
+    let icon: String
 
     var body: some View {
+        // Settings' mark exactly, beside the title rather than under it: a
+        // banner running under the title left the text cramped in the slant.
         HStack(spacing: LS.sm) {
-            if let symbol {
-                Image(systemName: symbol).font(.system(size: 15, weight: .heavy)).foregroundStyle(Color.lsGold)
-            }
+            LSSlantIcon(asset: icon)
             Text(title).font(.lsTitle).foregroundStyle(Color.lsPrimary)
             Spacer(minLength: 0)
         }
@@ -707,7 +708,8 @@ private struct GameHero: View {
                     .lineLimit(1)
                 if let theme {
                     HStack(spacing: LS.xs + 2) {
-                        Image(systemName: "megaphone.fill").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.lsSlash)
+                        Image("megaphone-icon").resizable().renderingMode(.template).scaledToFit()
+                            .frame(width: 15, height: 15).foregroundStyle(Color.lsSlash)
                         Text("STUDENT SECTION").font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(0.5).foregroundStyle(.white.opacity(0.8))
                         SlantTag(text: theme.name.uppercased(), size: 11)
                     }
@@ -852,7 +854,7 @@ private struct AllPage: View {
 
             let home = board.homeUpcoming.filter { $0.id != board.next?.id }
             if !home.isEmpty {
-                SportsSectionHeader(title: "Home Games", symbol: "pin.fill")
+                SportsSectionHeader(title: "Home Games", icon: "pinned-icon")
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: LS.sm + 2) {
                         ForEach(home.prefix(8)) { game in
@@ -868,13 +870,13 @@ private struct AllPage: View {
             }
 
             if !board.thisWeek.isEmpty {
-                SportsSectionHeader(title: "This Week's Results", symbol: "flag.checkered")
+                SportsSectionHeader(title: "This Week's Results", icon: AppTab.sports.iconName)
                 ResultStrip(games: board.thisWeek, onSelect: onSelect)
             }
 
             let rest = board.upcoming.filter { $0.id != board.next?.id }
             if !rest.isEmpty {
-                SportsSectionHeader(title: "Upcoming", symbol: "calendar")
+                SportsSectionHeader(title: "Upcoming", icon: AppTab.events.iconName)
                 VStack(spacing: LS.sm + 2) {
                     ForEach(rest) { game in
                         GameButton(game: game, onSelect: onSelect) {
@@ -908,15 +910,15 @@ private struct SportPage: View {
                     .padding(.top, LS.xs)
             }
             if !board.homeUpcoming.isEmpty {
-                SportsSectionHeader(title: "Home \(noun)", symbol: "pin.fill")
+                SportsSectionHeader(title: "Home \(noun)", icon: "pinned-icon")
                 list(board.homeUpcoming) { GameRow(game: $0, theme: board.theme($0), now: board.now) }
             }
             if !board.results.isEmpty {
-                SportsSectionHeader(title: "Previous \(noun)", symbol: "flag.checkered")
+                SportsSectionHeader(title: "Previous \(noun)", icon: AppTab.sports.iconName)
                 ResultStrip(games: board.results, onSelect: onSelect)
             }
             if !board.upcoming.isEmpty {
-                SportsSectionHeader(title: "Upcoming \(noun)", symbol: "calendar")
+                SportsSectionHeader(title: "Upcoming \(noun)", icon: AppTab.events.iconName)
                 list(board.upcoming) { GameRow(game: $0, theme: board.theme($0), now: board.now) }
             }
             SportsLinks(sport: sport).padding(.top, LS.lg)
@@ -1209,7 +1211,8 @@ private struct GameDetailSheet: View {
     private func themeCard(_ theme: GameTheme) -> some View {
         VStack(alignment: .leading, spacing: LS.xs + 2) {
             HStack(spacing: LS.sm) {
-                Image(systemName: "megaphone.fill").font(.system(size: 18, weight: .bold))
+                Image("megaphone-icon").resizable().renderingMode(.template).scaledToFit()
+                    .frame(width: 22, height: 22)
                 Text("STUDENT SECTION THEME").font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(0.5)
             }
             Text(theme.name).font(.system(size: 26, weight: .black, design: .rounded))

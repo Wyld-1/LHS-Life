@@ -116,11 +116,17 @@ private struct RailBell: View {
     private func bell(_ date: Date, label: String) -> some View {
         VStack(spacing: 2) {
             HStack(spacing: 4) {
-                Image(systemName: "bell.fill")
-                    .font(.system(size: 12, weight: .semibold))
+                Image("bell-icon")
+                    .resizable()
+                    .renderingMode(.template)
+                    .scaledToFit()
+                    .frame(width: 14, height: 14)
                     .foregroundStyle(Color.lsSecondary)
-                    // A little ring whenever the next bell changes.
-                    .symbolEffect(.bounce, value: date)
+                    // A little ring whenever the next bell changes: a swing
+                    // from the top, since .bounce works only on SF Symbols.
+                    .phaseAnimator([0.0, -14, 10, -6, 0], trigger: date) { bell, angle in
+                        bell.rotationEffect(.degrees(angle), anchor: .top)
+                    } animation: { _ in .easeInOut(duration: 0.12) }
                 Text(ScheduleEngine.shortTimeString(date))
                     .font(.system(size: 16, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.lsPrimary)

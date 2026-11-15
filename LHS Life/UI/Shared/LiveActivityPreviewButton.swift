@@ -30,10 +30,14 @@ struct LiveActivityPreviewButton: View {
                     service.startPreview()
                 }
             } label: {
-                // Concrete colors: inside a Button, .primary resolves to the
-                // blue tint.
-                Text(running ? "End Preview" : "Preview Live Activities")
-                    .foregroundStyle(running ? Color.lsDestructive : Color.primary)
+                // No icon of its own: it's Live Activities' follow-on, so its
+                // title lines up under that row's. Concrete colors: inside a
+                // Button, .primary resolves to the blue tint.
+                SettingsLabel(
+                    running ? "End Preview" : "Preview Live Activities",
+                    icon: nil,
+                    titleColor: running ? Color.lsDestructive : Color.primary
+                )
             }
         }
     }

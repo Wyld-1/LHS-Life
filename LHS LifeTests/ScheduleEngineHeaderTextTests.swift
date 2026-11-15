@@ -21,7 +21,7 @@ final class ScheduleEngineHeaderTextTests: XCTestCase {
         let start  = Date() - 60
         let end    = Date() + secondsRemaining
         let period = Period(id: "t", name: name, startTime: DateComponents(), endTime: DateComponents())
-        let config = PeriodConfig(id: 1, customName: customName, colorIndex: 0, isEnabled: true)
+        let config = PeriodConfig(id: 1, customName: customName, isEnabled: true)
         return ScheduleEngine.ActiveSlot(period: period, config: config, startDate: start, endDate: end)
     }
 

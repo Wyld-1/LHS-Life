@@ -47,7 +47,7 @@ struct SettingsTip: Tip {
 struct ContactsTip: Tip {
     var title: Text { Text("La Salle Office & Help Lines") }
     var message: Text? { Text("All numbers confirm before dialing.") }
-    var image: Image? { Image(systemName: "phone.fill") }
+    var image: Image? { Image("phone-icon") }
 
     var rules: [Rule] {
         #Rule(TipGate.$isPaused) { $0 == false }
@@ -119,8 +119,13 @@ struct CompactTipStyle: TipViewStyle {
                 InitialsAvatar(email: avatarEmail, size: 30)
                     .accessibilityHidden(true)
             } else {
+                // Resizable: the tips use our own icons, which a font size
+                // doesn't scale.
                 configuration.tip.image?
-                    .font(.system(size: 20, weight: .semibold))
+                    .resizable()
+                    .renderingMode(.template)
+                    .scaledToFit()
+                    .frame(width: 22, height: 22)
                     .foregroundStyle(Color.lsBlue)
             }
             VStack(alignment: .leading, spacing: 2) {
