@@ -133,7 +133,13 @@ struct AppTabContainer: View {
         siteName: "Schoology"
     )
 
-    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+    /// The rail layout wherever there's room for it: iPad, and an unfolded
+    /// iPhone Duo if its inner display reports a regular width. Chosen by
+    /// width rather than device type, as Apple asks for the Duo; the same
+    /// iPad squeezed into a narrow Split View gets the phone layout.
+    @Environment(\.horizontalSizeClass) private var widthClass
+    private var usesRail: Bool { widthClass == .regular }
+    @State private var screenTopInset: CGFloat = 60
 
     /// Launch gate — the CALENDAR only.
     ///
@@ -207,8 +213,11 @@ struct AppTabContainer: View {
 
     var body: some View {
         Group {
-            if isPhone { iPhoneLayout } else { iPadLayout }
+            if usesRail { iPadLayout } else { iPhoneLayout }
         }
+        .environment(\.usesRailLayout, usesRail)
+        .environment(\.screenTopInset, screenTopInset)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { screenTopInset = $0 }
         .overlay { EasterEggOverlay() }
         .modifier(AppIconIntroOverlay(isPresented: $showIconIntro))
         // No tip on top of the icon card; they come back once it's gone.
@@ -324,6 +333,7 @@ struct AppTabContainer: View {
                 .environment(store)
                 .environment(settings)
                 .environment(calendarUI)
+                .environment(\.usesRailLayout, usesRail)
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Color.lsSurface)
         }

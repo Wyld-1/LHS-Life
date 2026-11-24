@@ -295,13 +295,15 @@ final class EmbeddedWebState: NSObject {
     func initialize() {
         guard webView == nil else { return }
         let config = WKWebViewConfiguration()
-        let isDark = UIScreen.main.traitCollection.userInterfaceStyle == .dark
+        let isDark = UITraitCollection.current.userInterfaceStyle == .dark
         if injectDarkCSS && isDark {
             config.userContentController.addUserScript(Self.userScript(isDark: true))
         }
         config.userContentController.addUserScript(Self.printScript())
         config.userContentController.add(self, name: "lhsPrint")
-        let wv = WKWebView(frame: UIScreen.main.bounds, configuration: config)
+        // A starting size only; the tab sizes it. Not UIScreen.main, which
+        // can't say which display an iPhone Duo is using.
+        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 844), configuration: config)
         wv.customUserAgent = Self.mobileUserAgent
         // Matches the app canvas in whichever mode is actually active —
         // previously hardcoded dark for all three sites (Lunch, PowerSchool,

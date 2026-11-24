@@ -131,7 +131,9 @@ A change that breaks one of these is revised before it ships.
 - Holding its text for five seconds on a no-school day shows an easter egg.
 
 ### 3.1a iPad rail
-- Top to bottom: the next bell, the tabs, Homework, Settings. Icons with labels.
+- Top to bottom: the next bell, the tabs, Settings. Icons with labels.
+- Add Homework is a LaSalle Blue glass circle in the bottom-right corner, over
+  every tab, with the homework icon in white. Hidden while the popup is open.
 - The next bell is a fixed slot, so the tabs under it never move. It shows the
   Dynamic Island's bell and short time ("10:50") over "Next bell". After the
   day's last bell, if school meets tomorrow, the first bell over "Tomorrow".

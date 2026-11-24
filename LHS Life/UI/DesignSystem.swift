@@ -9,6 +9,17 @@
 
 import SwiftUI
 
+extension EnvironmentValues {
+    /// True while the app shows the iPad rail layout rather than the phone
+    /// layout. Set once in AppTabContainer, from the width class, so views
+    /// follow the layout on screen instead of asking what device this is.
+    @Entry var usesRailLayout = false
+    /// The screen's top safe area, measured at the app's root (inside the
+    /// header it always reads 0). Near 0 on iPhone Duo's outer display,
+    /// whose status bar runs down the side.
+    @Entry var screenTopInset: CGFloat = 60
+}
+
 // MARK: - Colors
 
 extension Color {

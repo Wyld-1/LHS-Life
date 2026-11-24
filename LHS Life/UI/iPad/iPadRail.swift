@@ -5,7 +5,6 @@
 //  The always-visible strip down the left of the iPad, top to bottom:
 //    Next bell — a fixed slot, so the tabs under it never move
 //    Tabs      — Events, Sports, Map (if on), Order, Grades, Schoology
-//    Homework  — opens the popup; it isn't a tab, so it's never "selected"
 //    Settings  — the student's initials, always at the bottom
 //
 //  It replaced a NavigationSplitView sidebar that spent a third of the screen
@@ -24,7 +23,6 @@ struct iPadRail: View {
 
     @Binding var selectedTab: AppTab
     var onSameTabTap: (AppTab) -> Void = { _ in }
-    let onHomeworkTap: () -> Void
     let onSettingsTap: () -> Void
     let onBellTap: () -> Void
     let showSettingsBadge: Bool
@@ -56,16 +54,6 @@ struct iPadRail: View {
             }
 
             Spacer(minLength: LS.sm)
-
-            RailButton(title: "Homework", isSelected: false, tint: Color.lsBlue, action: onHomeworkTap) {
-                // Our own checklist, drawn to match the tab icons above it.
-                Image("homework-icon")
-                    .resizable()
-                    .renderingMode(.template)
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: RailTabIcon.assetSize, height: RailTabIcon.assetSize)
-            }
-            .keyboardShortcut("n", modifiers: .command)
 
             RailButton(title: "Settings", isSelected: false, fillsCell: false) {
                 SettingsTip().invalidate(reason: .actionPerformed)

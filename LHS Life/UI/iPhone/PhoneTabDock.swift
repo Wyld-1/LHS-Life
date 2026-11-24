@@ -29,8 +29,9 @@ struct AppDock: View {
     var onHomeworkTap: () -> Void = {}
 
     var body: some View {
-        if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone {
-            // iPhone iOS 26+: system liquid glass tab bar
+        if #available(iOS 26, *) {
+            // iOS 26+: system liquid glass tab bar. Any device in the phone
+            // layout (a narrow iPad Split View too), not just iPhone.
             SystemTabDock(
                 selectedTab: $selectedTab,
                 lunchState: lunchState,
@@ -41,7 +42,7 @@ struct AppDock: View {
                 onHomeworkTap: onHomeworkTap
             )
         } else {
-            // iPhone iOS 17-25 only (iPad has its own layout entirely)
+            // iOS 17-25
             LegacyTabDock(
                 selectedTab: $selectedTab,
                 lunchState: lunchState,

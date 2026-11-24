@@ -219,12 +219,17 @@ and the app can't disagree.
 
 ## 6. UI structure
 
-`AppTabContainer` branches once on idiom:
+`AppTabContainer` branches once on width class, not device: regular width
+(iPad, and an unfolded iPhone Duo if its inner display reports regular) gets
+the rail, compact gets the phone layout. It publishes the choice as
+`\.usesRailLayout` and the screen's top safe area as `\.screenTopInset` (near
+0 on iPhone Duo's outer display, whose status bar runs down the side), so
+views follow the layout on screen rather than `userInterfaceIdiom`:
 
 ```
-iPhone: PhoneLayout                         iPad: iPadRootView
+Compact: PhoneLayout                        Regular: iPadRootView
   PhoneHeader: ScheduleHeader + back,         iPadRail: next bell, tabs,
-    phone, map, settings                        Homework, Settings
+    phone, map, settings                        Settings; Homework floats
   PhoneTabDock: native TabView (iOS 26+)      ScheduleHeader + back over
     or custom capsule (17–25)                   the selected tab
 ```

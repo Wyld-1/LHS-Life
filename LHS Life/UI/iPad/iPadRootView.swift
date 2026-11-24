@@ -54,9 +54,6 @@ struct iPadRootView: View {
                         default: break
                         }
                     },
-                    onHomeworkTap: {
-                        withAnimation(.lsSpring) { showHomework = true }
-                    },
                     onSettingsTap: {
                         settings.apBadgeCleared = true
                         showSettings = true
@@ -87,6 +84,28 @@ struct iPadRootView: View {
                     }
             }
             .background(Color.lsBackground)
+            // Homework floats in the corner, out of the rail: one tap from any
+            // tab, in the school's blue, like the iPad's first version had.
+            .overlay(alignment: .bottomTrailing) {
+                ZStack(alignment: .bottomTrailing) {
+                    Color.clear
+                    if !showHomework {
+                        iPadHomeworkFAB {
+                            withAnimation(.lsSpring) { showHomework = true }
+                        }
+                        .keyboardShortcut("n", modifiers: .command)
+                        // The same gap from the bottom and right edges of the
+                        // screen itself, so it sits in the corner's curve.
+                        // Inside the safe area it floated above the home
+                        // indicator, off center from the corner. 20 matches
+                        // the rail's Settings label from the bottom edge.
+                        .padding(LS.md + LS.xs)
+                        .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+                .allowsHitTesting(!showHomework)
+            }
 
             if showHomework {
                 HomeworkPopup(onDismiss: { withAnimation(.lsSpring) { showHomework = false } })
@@ -202,5 +221,35 @@ struct iPadRootView: View {
         default:
             return nil
         }
+    }
+}
+
+/// Add Homework on iPad: a LaSalle Blue glass circle in the corner with our
+/// own checklist icon in white.
+private struct iPadHomeworkFAB: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            if #available(iOS 26, *) {
+                icon.glassEffect(.regular.interactive().tint(Color.lsBlue), in: Circle())
+            } else {
+                icon
+                    .background { Circle().fill(Color.lsBlue) }
+                    .lsTintShadow(Color.lsBlue)
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add Homework")
+    }
+
+    private var icon: some View {
+        Image("homework-icon")
+            .resizable()
+            .renderingMode(.template)
+            .scaledToFit()
+            .frame(width: 30, height: 30)
+            .foregroundStyle(.white)
+            .frame(width: 64, height: 64)
     }
 }

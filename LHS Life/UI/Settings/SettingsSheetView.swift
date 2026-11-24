@@ -32,6 +32,7 @@ struct SettingsSheetView: View {
     @Bindable var settings: UserSettings
     @Environment(CalendarStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.usesRailLayout) private var usesRailLayout
 
     @State private var apModeEnabled = false
     @State private var showGradYearAlert = false
@@ -411,7 +412,7 @@ struct SettingsSheetView: View {
                 .onChange(of: settings.showMapTab) { _, _ in HapticEngine.shared.tap() }
 
             Button {
-                if settings.showMapTab, UIDevice.current.userInterfaceIdiom == .pad {
+                if settings.showMapTab, usesRailLayout {
                     // It's a tab in the iPad rail — navigate to it.
                     settings.save()
                     dismiss()

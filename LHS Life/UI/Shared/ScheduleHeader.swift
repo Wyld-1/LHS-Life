@@ -75,6 +75,9 @@ struct ScheduleHeader<Trailing: View>: View {
 
     // MARK: - Body
 
+    @Environment(\.usesRailLayout) private var usesRailLayout
+    @Environment(\.screenTopInset) private var topSafeArea
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: LS.sm) {
@@ -84,6 +87,9 @@ struct ScheduleHeader<Trailing: View>: View {
             }
             .padding(.horizontal, LS.md)
             .padding(.vertical, LS.xs)
+            // With nothing above it (iPhone Duo's outer display keeps its
+            // status bar down the side), the header met the screen's top edge.
+            .padding(.top, topSafeArea < LS.md ? LS.sm : 0)
             .frame(minHeight: 52)
 
             progressLine
@@ -91,9 +97,9 @@ struct ScheduleHeader<Trailing: View>: View {
         .background {
             ZStack {
                 Color.lsBackground
-                // iPad only: on iPhone the tint fills the tall area around the
-                // Dynamic Island and gets loud. The line carries the color there.
-                if UIDevice.current.userInterfaceIdiom == .pad, let progress {
+                // Rail layout only: on iPhone the tint fills the tall area around
+                // the Dynamic Island and gets loud. The line carries the color.
+                if usesRailLayout, let progress {
                     progress.color.opacity(0.16)
                         .animation(.lsFade, value: progress.color)
                 }
