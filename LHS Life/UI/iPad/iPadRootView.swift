@@ -99,11 +99,14 @@ struct iPadRootView: View {
                         // Inside the safe area it floated above the home
                         // indicator, off center from the corner. 20 matches
                         // the rail's Settings label from the bottom edge.
+                        // Every kind of safe area, not just .container: on an
+                        // unfolded iPhone Duo the status column and bottom
+                        // edge kept it 107 and 58 points from the corner.
                         .padding(LS.md + LS.xs)
                         .transition(.scale.combined(with: .opacity))
                     }
                 }
-                .ignoresSafeArea(.container, edges: [.bottom, .trailing])
+                .ignoresSafeArea(edges: [.bottom, .trailing])
                 .allowsHitTesting(!showHomework)
             }
 
