@@ -506,7 +506,10 @@ struct SettingsSheetView: View {
             // Mid-class at a staged 10:27 AM, off the broadcast channel. See
             // startScreenshotDemo for the matching simulator clock override.
             Button("Start Screenshot Demo Live Activity") {
-                LiveActivityService.shared.startScreenshotDemo()
+                let day = DateFormatter.isoDay.string(from: DebugClock.shared.now)
+                LiveActivityService.shared.startScreenshotDemo(
+                    schedule: store.bellSchedules[day], settings: settings
+                )
             }
 
             Button("Force Start Live Activity (Real)") {

@@ -228,7 +228,10 @@ struct AppTabContainer: View {
         // Under -demoClock the system clock can't follow the fake one — the
         // simulator's status-bar override is frozen and misreads the year —
         // so the status bar is hidden rather than shown disagreeing.
-        .statusBarHidden(DebugClock.shared.offset != 0)
+        // -keepStatusBar YES keeps it, for App Store screenshots taken with
+        // a matching `simctl status_bar --time` override.
+        .statusBarHidden(DebugClock.shared.offset != 0
+                         && !UserDefaults.standard.bool(forKey: "keepStatusBar"))
         #endif
         .onChange(of: scenePhase) { _, phase in
             switch phase {

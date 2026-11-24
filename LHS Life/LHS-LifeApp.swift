@@ -75,10 +75,10 @@ struct LaSalle_ScheduleApp: App {
                 .environment(settings)
                 .task {
                     #if DEBUG
-                    // xcrun simctl launch <device> com.lasalleyakima.lhslife -screenshotDemo
-                    // Starts the mid-class demo card for marketing screenshots.
-                    if ProcessInfo.processInfo.arguments.contains("-screenshotDemo") {
-                        LiveActivityService.shared.startScreenshotDemo()
+                    // -sampleClasses YES: believable class names for
+                    // screenshots, written into the real settings.
+                    if UserDefaults.standard.bool(forKey: "sampleClasses") {
+                        settings.applySampleClassNames()
                     }
                     #endif
                     guard settings.accessApproved else { return }
@@ -87,6 +87,18 @@ struct LaSalle_ScheduleApp: App {
                     Task { await requestNotificationsIfNeeded() }
                     await store.loadAll()
                     startLiveActivity()
+                    #if DEBUG
+                    // xcrun simctl launch <device> com.lasalleyakima.lhslife \
+                    //     -demoClock "2026-11-23 09:30" -screenshotDemo
+                    // Starts the mid-class demo card for marketing screenshots,
+                    // from the demo day's real schedule.
+                    if ProcessInfo.processInfo.arguments.contains("-screenshotDemo") {
+                        let day = DateFormatter.isoDay.string(from: DebugClock.shared.now)
+                        LiveActivityService.shared.startScreenshotDemo(
+                            schedule: store.bellSchedules[day], settings: settings
+                        )
+                    }
+                    #endif
                 }
                 .onChange(of: settings.accessApproved) { _, approved in
                     guard approved else { return }

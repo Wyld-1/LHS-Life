@@ -342,46 +342,38 @@ final class LiveActivityService {
     #if DEBUG
     // MARK: - Screenshot demo (debug only)
     //
-    // A believable mid-class card for App Store and marketing screenshots:
-    // a full Regular day with real class names, 27 minutes into Chemistry.
+    // A believable mid-class card for App Store and marketing screenshots,
+    // built from the real bell schedule with the student's own class names
+    // and colors, so it agrees with the calendar in the app.
     //
-    // The card's time LABELS are staged at `stagedNow` (10:27 AM) so they
-    // agree with a simulator whose clock is overridden to match:
-    //     xcrun simctl status_bar <device> override --time 2026-09-29T10:27:00-07:00
-    // while the real dates keep the same distances from the real now, so
-    // the progress bar sits at the right point in the class.
+    // It's live at the debug clock's "now" (-demoClock "yyyy-MM-dd HH:mm"):
+    // every time is shifted by the gap between the real and fake clocks, so
+    // the progress bar sits at the right point in the class, while the time
+    // LABELS read the fake time. Pair it with the status bar override:
+    //     xcrun simctl status_bar <device> override --time 9:30
     //
     // pushType nil: off the broadcast channel, so worker pushes can't move
     // it away from the staged moment.
-    func startScreenshotDemo(stagedHour: Int = 10, stagedMinute: Int = 27) {
-        let realNow = Date()
-        let cal = Calendar.current
-        guard let stagedNow = cal.date(bySettingHour: stagedHour, minute: stagedMinute, second: 0, of: realNow)
-        else { return }
-        let offset = realNow.timeIntervalSince(stagedNow)
-        let fmt = DateFormatter(); fmt.dateFormat = "h:mm a"
-
-        func slot(_ number: Int?, _ name: String, _ hex: String,
-                  _ sh: Int, _ sm: Int, _ eh: Int, _ em: Int) -> ScheduleActivityAttributes.ScheduledPeriod {
-            let start = cal.date(bySettingHour: sh, minute: sm, second: 0, of: stagedNow)!
-            let end   = cal.date(bySettingHour: eh, minute: em, second: 0, of: stagedNow)!
-            return .init(periodNumber: number, displayName: name, colorHex: hex,
-                         startDate: start.addingTimeInterval(offset),
-                         endDate: end.addingTimeInterval(offset),
-                         endTimeString: fmt.string(from: end))
+    func startScreenshotDemo(schedule: BellSchedule?, settings: UserSettings) {
+        guard let schedule else {
+            LHSLogger.liveActivity.error("Screenshot demo: no bell schedule for the demo day")
+            return
         }
-        let periods = [
-            slot(1,   "English",        "#FF6B6B",  8, 0,  8, 50),
-            slot(2,   "Spanish II",     "#FB923C",  8, 55, 9, 45),
-            slot(nil, "Break",          "#94A3B8",  9, 45, 9, 55),
-            slot(3,   "Chemistry",      "#F5B800", 10, 0, 10, 50),
-            slot(4,   "US History",     "#34C78A", 10, 55, 11, 45),
-            slot(nil, "Lunch",          "#94A3B8", 11, 45, 12, 15),
-            slot(5,   "Graphic Design", "#38BDF8", 12, 20, 13, 10),
-            slot(6,   "Pre-Calculus",   "#3A6FD8", 13, 15, 14, 5),
-            slot(7,   "Theology",       "#A78BFA", 14, 10, 15, 0),
-        ]
-        guard let current = periods.first(where: { realNow >= $0.startDate && realNow < $0.endDate }) else { return }
+        let cardNow = Date()
+        let shift = cardNow.timeIntervalSince(DebugClock.shared.now)
+        let periods = buildSchedule(from: schedule, settings: settings, upcomingOnly: false).map {
+            ScheduleActivityAttributes.ScheduledPeriod(
+                periodNumber: $0.periodNumber, displayName: $0.displayName, colorHex: $0.colorHex,
+                startDate: $0.startDate.addingTimeInterval(shift),
+                endDate: $0.endDate.addingTimeInterval(shift),
+                endTimeString: $0.endTimeString
+            )
+        }
+        guard let current = periods.first(where: { cardNow >= $0.startDate && cardNow < $0.endDate }) else {
+            LHSLogger.liveActivity.error("Screenshot demo: the demo time isn't during a period")
+            return
+        }
+        let cal = Calendar.current
         let state = ScheduleActivityAttributes.ContentState(
             slotStartMinutes: cal.component(.hour, from: current.startDate) * 60
                             + cal.component(.minute, from: current.startDate),
@@ -394,7 +386,7 @@ final class LiveActivityService {
                 currentActivity = try Activity.request(
                     attributes: ScheduleActivityAttributes(
                         schoolName: "LaSalle",
-                        scheduleTypeName: "Regular Schedule",
+                        scheduleTypeName: schedule.scheduleType.scheduleLabel,
                         schedule: periods
                     ),
                     content: .init(state: state, staleDate: periods.last?.endDate),

@@ -108,6 +108,17 @@ private struct DayView: View {
         case .now:
             // Exact position of the Now bar. Centering happens via the scroll
             // anchor below, not by offsetting this.
+            #if DEBUG
+            // -centerTime "11:30": centers that time instead, so App Store
+            // screenshots show the whole school day without scrolling (which
+            // would collapse the tab bar).
+            if let raw = UserDefaults.standard.string(forKey: "centerTime"),
+               let h = Int(raw.prefix(2)), let m = Int(raw.suffix(2)),
+               let t = Calendar.current.date(bySettingHour: h, minute: m, second: 0,
+                                             of: DebugClock.shared.now) {
+                return Grid.y(for: t, on: t)
+            }
+            #endif
             return Grid.y(for: DebugClock.shared.now, on: DebugClock.shared.now)
         case .event:
             guard let event = uiState.scrollToEvent else { return 0 }
@@ -243,8 +254,18 @@ private struct DayView: View {
                                     }
                                     .scrollTargetLayout()
                                 }
+                                // A scroll view reaches into any safe area it
+                                // borders. On iPhone Duo's outer display, whose
+                                // status bar runs down the right side, the next
+                                // day showed through there.
+                                .clipped()
                                 .modifier(PagerOffsetTracking(x: $pagerX))
-                                .scrollTargetBehavior(.viewAligned)
+                                // .always, not the default: the default limits
+                                // a swipe to one day only at compact width. On
+                                // iPad's regular width a flick coasted on
+                                // free-scroll momentum, slow and often a day
+                                // or more past where it should have stopped.
+                                .scrollTargetBehavior(.viewAligned(limitBehavior: .always))
                                 .scrollPosition(id: $scrollDayOffset)
                                 .onAppear {
                                     // Mount at the target without animating
@@ -1091,7 +1112,9 @@ struct WeekStrip: View {
     @State private var ignorePageChangesUntil: Date = .distantPast
 
     private func sunday(weekOffset: Int) -> Date? {
-        let today = cal.startOfDay(for: Date())
+        // DebugClock, not Date(): under -demoClock the strip shows the fake
+        // day's week, and it has to be called "This Week".
+        let today = cal.startOfDay(for: DebugClock.shared.now)
         let wd    = cal.component(.weekday, from: today)
         let toSun = -(wd - 1)
         guard let thisSunday = cal.date(byAdding: .day, value: toSun, to: today) else { return nil }

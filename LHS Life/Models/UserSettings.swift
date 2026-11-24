@@ -427,6 +427,22 @@ final class UserSettings {
         periodConfigs.first { $0.id == periodID }
     }
     
+    #if DEBUG
+    /// Screenshot setup (-sampleClasses YES): a believable junior's classes
+    /// in periods 1–7, with 0 and 8 off.
+    func applySampleClassNames() {
+        let names = [1: "Theology", 2: "AP US History", 3: "Pre-Calculus", 4: "Chemistry",
+                     5: "English 11", 6: "Spanish III", 7: "Graphic Design"]
+        periodConfigs = periodConfigs.map { config in
+            var c = config
+            c.customName = names[c.id] ?? ""
+            c.isEnabled = names[c.id] != nil
+            return c
+        }
+        save()
+    }
+    #endif
+
     func updateConfig(_ config: PeriodConfig) {
         guard let i = periodConfigs.firstIndex(where: { $0.id == config.id }) else { return }
         periodConfigs[i] = config

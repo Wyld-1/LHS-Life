@@ -117,7 +117,7 @@ struct LaSalle_WidgetsLiveActivity: Widget {
                                             .font(.system(size: 12, weight: .medium, design: .rounded))
                                             .foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                                         Spacer()
-                                        Text("until \(slot.startTimeString)")
+                                        Text("until \(slot.untilTimeString)")
                                             .font(.system(size: 12, weight: .medium, design: .rounded))
                                             .foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                                     }
@@ -134,7 +134,7 @@ struct LaSalle_WidgetsLiveActivity: Widget {
                                             .font(.system(size: 12, weight: .medium, design: .rounded))
                                             .foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                                         Spacer()
-                                        Text("until \(slot.endTimeString)")
+                                        Text("until \(slot.untilTimeString)")
                                             .font(.system(size: 12, weight: .medium, design: .rounded))
                                             .foregroundStyle(.white.opacity(0.6)).lineLimit(1)
                                     }
@@ -203,14 +203,26 @@ struct LaSalle_WidgetsLiveActivity: Widget {
                         // and the pill stays narrow enough to leave the status
                         // icons alone. Before school, it's the first bell.
                         let bell = (slot.isPreSchool || slot.isPassing) ? slot.startDate : slot.endDate
-                        HStack(spacing: 3) {
-                            Image(systemName: "bell.fill")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.55))
-                            Text(shortBellTime(bell))
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                .foregroundStyle(.white)
-                                .monospacedDigit()
+                        // In class (or a Passing/Break slot), the slot's own end
+                        // label, the same one "until" uses, rather than
+                        // re-formatting the date: they agree everywhere, and the
+                        // screenshot demo's shifted dates keep their staged times.
+                        let time = slot.isPreSchool || slot.isPassing
+                            ? shortBellTime(bell) : shortBellTime(label: slot.endTimeString)
+                        let timeText = Text(time)
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .monospacedDigit()
+                        let bellIcon = Image(systemName: "bell.fill")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.55))
+                        // iPhone Duo's outer island stands upright and is too
+                        // narrow for both: "🔔 9:45" came out as "🔔 1…". The
+                        // time alone, then the bell alone, wherever it doesn't fit.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 3) { bellIcon; timeText }
+                            timeText.minimumScaleFactor(0.8)
+                            bellIcon
                         }
                         .padding(.trailing, 2)
                     }
@@ -403,6 +415,10 @@ private struct ActiveSlotInfo {
     let startTimeString: String
     let nextDisplayName: String?
     let nextEndTimeString: String?
+    /// The time after "until": when this slot ends, except in passing time,
+    /// where it's when the coming class ends. The countdown already says
+    /// when that class starts, so the card shows both of its bells.
+    let untilTimeString: String
     let isPassing: Bool
     let passingStartDate: Date?
     let isPreSchool: Bool
@@ -511,6 +527,13 @@ private func resolveSlot(
     // Neutral LaSalle blue rather than the first period's color, for the same
     // reason: tinting the whole pill orange because first period happens to
     // be orange implies a class that hasn't begun.
+    let untilTimeString: String
+    if isPassingLikeName(current.displayName), let next {
+        untilTimeString = next.endTimeString     // the Passing slot: its class's end
+    } else {
+        untilTimeString = current.endTimeString  // a gap resolves to the coming class itself
+    }
+
     let displayName = isPreSchool ? "Today" : current.displayName
     let colorHex    = isPreSchool ? lsBlueHex : current.colorHex
 
@@ -523,6 +546,7 @@ private func resolveSlot(
         startTimeString:  fmt(current.startDate),
         nextDisplayName:  next?.displayName,
         nextEndTimeString: next.map { fmt($0.endDate) },
+        untilTimeString:  untilTimeString,
         isPassing:        isPassing,
         passingStartDate: passingStartDate,
         isPreSchool:      isPreSchool,
@@ -665,8 +689,8 @@ private struct LockScreenContent: View {
                             .font(.system(size: 15, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
                             .lineLimit(1)
-                        if slot.isPassing, let until = slot.nextEndTimeString {
-                            Text("Until \(until)")
+                        if slot.isPassing {
+                            Text("Until \(slot.untilTimeString)")
                                 .font(.system(size: 11, weight: .medium, design: .rounded))
                                 .foregroundStyle(.white.opacity(0.55))
                                 .lineLimit(1)
@@ -702,7 +726,7 @@ private struct LockScreenContent: View {
                                       to: bell)
                             .font(.system(size: 16, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
-                        Text("until \(slot.isPassing ? slot.startTimeString : slot.endTimeString)")
+                        Text("until \(slot.untilTimeString)")
                             .font(.system(size: 10, weight: .medium, design: .rounded))
                             .foregroundStyle(.white.opacity(0.55))
                     }
@@ -730,6 +754,11 @@ private func shortBellTime(_ date: Date) -> String {
     let f = DateFormatter()
     f.dateFormat = "h:mm"
     return f.string(from: date)
+}
+
+/// "9:45 AM" → "9:45", for a time already formatted as a label.
+private func shortBellTime(label: String) -> String {
+    label.replacingOccurrences(of: " AM", with: "").replacingOccurrences(of: " PM", with: "")
 }
 
 // MARK: - Bell Countdown
