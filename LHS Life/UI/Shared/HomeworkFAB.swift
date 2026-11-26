@@ -20,8 +20,11 @@ struct HomeworkFAB: View {
         Button {
             action()
         } label: {
-            Image(systemName: "checklist")
-                .font(.system(size: 20, weight: .bold))
+            Image(AppTab.homework.iconName)
+                .resizable()
+                .renderingMode(.template)
+                .scaledToFit()
+                .frame(width: 26, height: 26)
                 .foregroundStyle(.white)
                 .frame(width: LS.dockHeight, height: LS.dockHeight)
                 .background { Circle().fill(Color.lsBlue) }

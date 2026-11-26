@@ -118,15 +118,16 @@ enum ICalParser {
     private static let localTimeZone = TimeZone(identifier: "America/Los_Angeles")!
 
     /// Parses iCal date strings:
-    /// - "20260507"            → all-day
+    /// - "20260507"            → all-day: midnight on the device, so it keys
+    ///                           to its own date anywhere (DateFormatter.isoDay)
     /// - "20260507T083000"     → floating local time (we assume Pacific)
     /// - "20260507T083000Z"    → UTC
     private static func parseDate(_ value: String) -> Date? {
         let v = value.trimmingCharacters(in: .whitespaces)
 
         if v.count == 8 {
-            // DATE only — all day
-            return DateComponents.isoDate(from: v, timeZone: localTimeZone)
+            // DATE only — all day. A date, not a moment at the school.
+            return DateComponents.isoDate(from: v, timeZone: Calendar.current.timeZone)
         } else if v.hasSuffix("Z") && v.count == 16 {
             // UTC datetime
             return DateComponents.isoDateTime(from: String(v.dropLast()), timeZone: TimeZone(identifier: "UTC")!)

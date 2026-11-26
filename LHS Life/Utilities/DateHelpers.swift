@@ -8,13 +8,13 @@
 
 import Foundation
 
-/// Returns midnight Pacific of the day after `date`.
+/// Returns the device's midnight of the day after `date`.
 func nextDay(from date: Date = Date()) -> Date {
     let cal = Calendar.current
     return cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date)) ?? date
 }
 
-/// Returns midnight Pacific of the coming Monday after `date`.
+/// Returns the device's midnight of the coming Monday after `date`.
 /// If `date` is already a Monday, returns the NEXT Monday (7 days later).
 func nextMonday(from date: Date = Date()) -> Date {
     let cal = Calendar.current

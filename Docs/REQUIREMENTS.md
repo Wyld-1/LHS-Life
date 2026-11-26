@@ -227,7 +227,7 @@ color), Reminders, ASB (members choose work days as glass capsules that flow
 together), Lock Screen (Live Activities mode, Preview Live Activities; footer
 "Pin your live bell schedule to your Lock Screen and Dynamic Island", Lock
 Screen only on iPad), App Icon (holiday windows only), Map, Sign Out, Privacy
-Policy, Rate LHS Life. Footer: "LHS Life 1.2.1 · La Salle High School ·
+Policy, Rate LHS Life. Footer: "LHS Life 2.0.0 · La Salle High School ·
 Yakima".
 
 Rows with an icon use one of our own (cap, pro dress, clock, trophy,

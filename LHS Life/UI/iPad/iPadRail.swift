@@ -191,16 +191,11 @@ private struct RailTabIcon: View {
     static let assetSize: CGFloat = 33
 
     var body: some View {
-        if tab.isCustomAsset {
-            Image(tab.iconName)
-                .resizable()
-                .renderingMode(.template)
-                .aspectRatio(contentMode: .fit)
-                .frame(width: Self.assetSize, height: Self.assetSize)
-        } else {
-            Image(systemName: tab.iconName)
-                .font(.system(size: 24, weight: .medium))
-        }
+        Image(tab.iconName)
+            .resizable()
+            .renderingMode(.template)
+            .aspectRatio(contentMode: .fit)
+            .frame(width: Self.assetSize, height: Self.assetSize)
     }
 }
 

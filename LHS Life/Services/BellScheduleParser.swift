@@ -166,9 +166,8 @@ enum FinalExamParser {
         var comps = DateComponents()
         comps.year = year; comps.month = month; comps.day = day
         comps.hour = 0; comps.minute = 0; comps.second = 0
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "America/Los_Angeles")!
-        return cal.date(from: comps)
+        // The device's midnight, so it keys back to this date (isoDay).
+        return Calendar.current.date(from: comps)
     }
 
     // MARK: - HTML Table Extraction

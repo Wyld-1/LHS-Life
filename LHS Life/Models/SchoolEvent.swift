@@ -135,11 +135,30 @@ enum EventCategory: String, Codable, CaseIterable {
 // MARK: - DateFormatter convenience
 
 extension DateFormatter {
-    static let isoDay: DateFormatter = {
+    /// A calendar day's key, "yyyy-MM-dd", in the device's own time zone.
+    ///
+    /// The device's zone, like every Calendar.current in the app: the grid's
+    /// days are local midnights and bell times are wall-clock times, so the
+    /// key has to name the same local day. It was pinned to Pacific, which
+    /// matched only in Pacific: in Montana, local midnight Monday is 11 PM
+    /// Sunday Pacific, so every day showed the day before's schedule.
+    /// The zone is Calendar.current's, read on each use, so the two can't
+    /// disagree (TimeZone.current and .autoupdatingCurrent can lag it); one
+    /// formatter is kept per zone.
+    ///
+    /// A day sent to the worker is a Pacific day; BellReporter keeps its own.
+    nonisolated static var isoDay: DateFormatter {
+        let zone = Calendar.current.timeZone
+        isoDayLock.lock(); defer { isoDayLock.unlock() }
+        if let f = isoDayByZone[zone.identifier] { return f }
         let f = DateFormatter()
         f.dateFormat = "yyyy-MM-dd"
         f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "America/Los_Angeles")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = zone
+        isoDayByZone[zone.identifier] = f
         return f
-    }()
+    }
+    private nonisolated static let isoDayLock = NSLock()
+    private nonisolated(unsafe) static var isoDayByZone: [String: DateFormatter] = [:]
 }

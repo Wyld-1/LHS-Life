@@ -146,15 +146,11 @@ nonisolated struct RoboticsService: Sendable {
         }
     }
 
-    /// "2026-10-31" → midnight that day, Pacific.
+    /// "2026-10-31" → midnight that day on the device, so it keys back to
+    /// this date (DateFormatter.isoDay).
     private static func day(_ text: String?) -> Date? {
         guard let text else { return nil }
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = pacific
-        f.dateFormat = "yyyy-MM-dd"
-        return f.date(from: String(text.prefix(10)))
+        return DateFormatter.isoDay.date(from: String(text.prefix(10)))
     }
 
     private func get<T: Decodable>(_ path: String) async throws -> T {

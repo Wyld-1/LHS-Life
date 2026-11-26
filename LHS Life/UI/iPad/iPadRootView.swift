@@ -247,7 +247,7 @@ private struct iPadHomeworkFAB: View {
     }
 
     private var icon: some View {
-        Image("homework-icon")
+        Image(AppTab.homework.iconName)
             .resizable()
             .renderingMode(.template)
             .scaledToFit()

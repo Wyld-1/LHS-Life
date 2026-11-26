@@ -278,20 +278,12 @@ private struct LegacyDockButton: View {
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Group {
-                    if tab.isCustomAsset {
-                        Image(tab.iconName)
-                            .resizable()
-                            .renderingMode(.template)
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 26, height: 26)
-                    } else {
-                        Image(systemName: tab.iconName)
-                            .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
-                            .frame(height: 26)
-                    }
-                }
-                .foregroundStyle(isSelected ? Color.lsBlue : Color.lsSecondary)
+                Image(tab.iconName)
+                    .resizable()
+                    .renderingMode(.template)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 26, height: 26)
+                    .foregroundStyle(isSelected ? Color.lsBlue : Color.lsSecondary)
 
                 Text(tab.title)
                     .font(.lsLabel)

@@ -32,6 +32,17 @@ enum BellReporter {
         return cal
     }()
 
+    /// The worker's day key. Not DateFormatter.isoDay, which follows the
+    /// device's zone.
+    static let pacificDay: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = pacific
+        f.timeZone = pacific.timeZone
+        return f
+    }()
+
     /// Every bell this card cares about: each period's start AND end, as
     /// minutes since midnight Pacific, deduplicated and sorted.
     ///
@@ -69,7 +80,7 @@ enum BellReporter {
             let environment: String  // "production" | "sandbox"
         }
         let body = Body(
-            day: DateFormatter.isoDay.string(from: first.startDate),
+            day: pacificDay.string(from: first.startDate),
             minutes: bellMinutes(for: periods),
             environment: InstallInfo.apnsEnvironment
         )
