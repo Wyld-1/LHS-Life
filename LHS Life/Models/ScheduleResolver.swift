@@ -69,7 +69,16 @@ enum ScheduleResolver {
 
         // Every posting that carries a bell schedule.
         for event in events where event.hasBellSchedule && !event.isHoliday {
-            var parsed = parser.parse(from: event, graduationYear: graduationYear)
+            let reading = parser.read(from: event, graduationYear: graduationYear)
+            // A table the parser could tell it read wrong (a finals table
+            // missing periods): every day it posts, with the reason.
+            if !reading.unreadable.isEmpty {
+                for (day, reason) in reading.unreadable.sorted(by: { $0.key < $1.key }) {
+                    note(ScheduleProblem(dayKey: day, title: event.title, reason: reason))
+                }
+                continue
+            }
+            var parsed = reading.schedules
             if parsed.isEmpty, let periods = cachedImagePeriods(event), !periods.isEmpty {
                 parsed = [imageSchedule(for: event, periods: periods)]
             }

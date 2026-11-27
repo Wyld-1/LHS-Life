@@ -49,6 +49,16 @@ final class BellScheduleParserTests: XCTestCase {
                     url: nil, category: .schedules)
     }
 
+    /// Second semester 2026-27's Regular postings, as they arrive: an "rn"
+    /// line (a \r\n that lost its backslashes) after every value.
+    func test_strayRNLines_areIgnored() {
+        let clean = parser.parse(from: makeEvent(description: referenceDescription)).first
+        let rn = "rn\n" + referenceDescription.components(separatedBy: "\n").joined(separator: "\nrn\n")
+        let messy = parser.parse(from: makeEvent(description: rn)).first
+        XCTAssertNotNil(messy)
+        XCTAssertEqual(messy?.periods, clean?.periods)
+    }
+
     // MARK: 4.1 Parses all periods from reference description
 
     func test_referenceDescription_parsesAllPeriods() {

@@ -15,9 +15,9 @@ import XCTest
 
 final class FinalExamTests: XCTestCase {
 
-    private func resolved() throws -> ResolvedSchedules {
+    private func resolved(_ edit: (String) -> String = { $0 }) throws -> ResolvedSchedules {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "finals-2026-12", withExtension: "ics"))
-        let events = try ICalParser.parse(String(contentsOf: url, encoding: .utf8))
+        let events = try ICalParser.parse(edit(String(contentsOf: url, encoding: .utf8)))
         XCTAssertEqual(events.count, 3)
         return ScheduleResolver.resolve(events: events, graduationYear: 2028,
                                         referenceDate: makeDate(year: 2026, month: 12, day: 1, hour: 12, minute: 0))
@@ -44,6 +44,17 @@ final class FinalExamTests: XCTestCase {
                         "Lunch 12:25-12:55", "Period 7 13:00-14:30"])
         XCTAssertEqual(rows(r.schedules["2026-12-18"]),
                        ["Period 5 9:05-10:35", "Break 10:35-10:50", "Period 6 10:55-12:25"])
+    }
+
+    /// A period the table names that no day reads with times makes every
+    /// day of the table unreadable: a slice of it is never shown as the day.
+    /// Here Period 7's time is gone, the way Thursday and Friday's were to
+    /// the parser before it knew this layout.
+    func test_tableMissingAPeriod_isUnreadableNotPartial() throws {
+        let r = try resolved { $0.replacingOccurrences(of: "1:00-2:30", with: "") }
+        XCTAssertEqual(r.schedules, [:])
+        XCTAssertEqual(r.unreadable.keys.sorted(), ["2026-12-16", "2026-12-17", "2026-12-18"])
+        XCTAssertEqual(r.unreadable["2026-12-17"]?.reason, "finals table posted periods 1–7, read 1–6")
     }
 
     /// The date in a header is trusted only when its weekday agrees; a typo'd

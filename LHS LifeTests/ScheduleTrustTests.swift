@@ -63,6 +63,24 @@ final class ScheduleTrustTests: XCTestCase {
                        "Period 1 is outside the school day")
     }
 
+    /// What a misread picture or a time on the wrong row looks like.
+    func test_validator_rowsInOrderAndUsualLengths() {
+        // 8:35 read for 8:55: Period 2 starts inside Period 1.
+        XCTAssertEqual(ScheduleValidator.problem(with: schedule([("Period 1", 8, 0, 8, 50), ("Period 2", 8, 35, 9, 45)], type: .custom),
+                                                 postedText: nil), "Period 2 starts before Period 1 ends")
+        // A row out of order is the same thing.
+        XCTAssertEqual(ScheduleValidator.problem(with: schedule([("Period 2", 9, 0, 9, 45), ("Period 1", 8, 0, 8, 50)], type: .custom),
+                                                 postedText: nil), "Period 1 starts before Period 2 ends")
+        // 9:05–1:35 read for 9:05–10:35.
+        XCTAssertEqual(ScheduleValidator.problem(with: schedule([("Period 1", 9, 5, 13, 35)], type: .finals), postedText: nil),
+                       "Period 1 runs 270 minutes")
+        XCTAssertEqual(ScheduleValidator.problem(with: schedule([("Lunch", 11, 45, 13, 45)], type: .custom), postedText: nil),
+                       "Lunch runs 120 minutes")
+        // Back to back is fine, and so is a long liturgy or presentation.
+        XCTAssertNil(ScheduleValidator.problem(with: schedule([("Period 1", 8, 0, 9, 30), ("Break", 9, 30, 9, 40),
+                                                               ("Liturgy", 9, 40, 13, 40)], type: .custom), postedText: nil))
+    }
+
     func test_validator_declarationParsing() {
         XCTAssertEqual(ScheduleValidator.declaredPeriods(in: "Regular Schedule (1-7)"), Set(1...7))
         XCTAssertEqual(ScheduleValidator.declaredPeriods(in: "Even Block Schedule  (2\\,4\\,6)"), [2, 4, 6])

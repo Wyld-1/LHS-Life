@@ -35,6 +35,18 @@ enum ScheduleValidator {
             let start = minutes(p.startTime), end = minutes(p.endTime)
             if end <= start { return "\(p.name) ends before it starts" }
             if start < 5 * 60 || end > 18 * 60 { return "\(p.name) is outside the school day" }
+            if let limit = longest(p.name), end - start > limit {
+                return "\(p.name) runs \(end - start) minutes"
+            }
+        }
+
+        // The rows as posted, in order, each starting once the one before
+        // has ended. A misread digit in a picture (8:35 for 8:55) or a
+        // time paired with the wrong row comes out as one starting before
+        // the last one ends.
+        for (prev, next) in zip(periods, periods.dropFirst())
+        where minutes(next.startTime) < minutes(prev.endTime) {
+            return "\(next.name) starts before \(prev.name) ends"
         }
 
         let numbers = periods.compactMap { classNumber($0.name) }
@@ -90,8 +102,21 @@ enum ScheduleValidator {
 
     // MARK: - Helpers
 
+    /// The most minutes a row can run, for the rows that have a usual
+    /// length: a class (90 on block and finals days, so 3 hours is a misread
+    /// hour, like 9:05–1:35 read for 9:05–10:35), lunch and break. Nil for
+    /// anything else (a liturgy, an assembly, a presentation), which can run
+    /// as long as the day needs.
+    private static func longest(_ name: String) -> Int? {
+        if classNumber(name) != nil { return 180 }
+        switch name.lowercased() {
+        case "lunch", "break", "passing": return 75
+        default: return nil
+        }
+    }
+
     /// "Period 5" or "Period 5 Final" → 5; anything else → nil.
-    private static func classNumber(_ name: String) -> Int? {
+    static func classNumber(_ name: String) -> Int? {
         let base = name.hasSuffix(" Final") ? String(name.dropLast(" Final".count)) : name
         return ScheduleEngine.periodNumber(from: base)
     }
@@ -99,7 +124,7 @@ enum ScheduleValidator {
     private static func minutes(_ c: DateComponents) -> Int { (c.hour ?? 0) * 60 + (c.minute ?? 0) }
 
     /// {1,2,…,7} → "1–7"; {1,3,5,7} → "1, 3, 5, 7".
-    private static func describe(_ set: Set<Int>) -> String {
+    static func describe(_ set: Set<Int>) -> String {
         let s = set.sorted()
         if s.count > 2, let first = s.first, let last = s.last, last - first + 1 == s.count { return "\(first)–\(last)" }
         return s.map(String.init).joined(separator: ", ")

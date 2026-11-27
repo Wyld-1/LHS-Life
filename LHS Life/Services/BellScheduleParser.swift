@@ -71,25 +71,65 @@ enum FinalExamParser {
 
     // MARK: - Entry Point
 
+    /// What reading a finals table came to.
+    enum TableResult {
+        /// No table of days here: the caller tries the other parsers.
+        case notATable
+        case read([BellSchedule])
+        /// A table of days whose periods didn't all get times. Each of its
+        /// days is unreadable, and the caller must not fall back to another
+        /// parser, which would read a slice of the table as the whole day.
+        case unreadable(reason: String, dayKeys: [String])
+    }
+
     /// Parses ALL day columns from the finals HTML table, returning one BellSchedule per day.
     /// Each iCal event embeds the full multi-day table — we extract every column
     /// so a single event (e.g. Wed's "Final Exams 1&2") also populates Tue, Thu, Fri.
-    static func parseAll(html: String, event: SchoolEvent, graduationYear: Int? = nil) -> [BellSchedule] {
+    ///
+    /// COMPLETENESS: every period the table names has to come out with
+    /// times on some day. Dec 2026's table names Periods 1–7; with a layout
+    /// the parser didn't know it read only 1 and 2, and those passed every
+    /// check, since a finals day can be any length. Read as a whole table
+    /// instead, "posted periods 1–7, read 1, 2" is plainly wrong, and the
+    /// days go to the calendar and the dashboard instead of showing it.
+    static func parseTable(html: String, event: SchoolEvent, graduationYear: Int? = nil) -> TableResult {
         let rows = extractRows(from: html)
         print("[FinalExamParser] event='\(event.title)' rows=\(rows.count) graduationYear=\(graduationYear.map(String.init) ?? "nil")")
         guard rows.count >= 3 else {
             print("[FinalExamParser] not enough rows (\(rows.count)), bailing")
-            return []
+            return .notATable
         }
         let headerRow = rows[0]
         print("[FinalExamParser] header cols: \(headerRow.joined(separator: " | "))")
-        var results: [BellSchedule] = []
 
+        // Every dated column, read before any grade filtering: the check is
+        // about the table, not about one student's days.
+        var columns: [(index: Int, header: String, date: Date, periods: [Period])] = []
+        var posted = Set<Int>()
         for (colIndex, headerCell) in headerRow.enumerated() {
             guard let date = dateFromHeader(headerCell, near: event.startDate) else {
                 print("[FinalExamParser] col\(colIndex) '\(headerCell)' -> no date, skipping")
                 continue
             }
+            for row in rows.dropFirst() where row.indices.contains(colIndex) {
+                if let n = ScheduleValidator.classNumber(row[colIndex]) { posted.insert(n) }
+            }
+            columns.append((colIndex, headerCell, date, periods(inColumn: colIndex, rows: rows, eventID: event.id)))
+        }
+        let read = Set(columns.flatMap { $0.periods.compactMap { ScheduleValidator.classNumber($0.name) } })
+        let dayKeys = columns.map { DateFormatter.isoDay.string(from: $0.date) }
+
+        if read.isEmpty && posted.isEmpty { return .notATable }
+        let missing = posted.subtracting(read)
+        if !missing.isEmpty || read.isEmpty {
+            let readText = read.isEmpty ? "none" : ScheduleValidator.describe(read)
+            let reason = "finals table posted periods \(ScheduleValidator.describe(posted)), read \(readText)"
+            print("[FinalExamParser] \(reason) -> unreadable")
+            return .unreadable(reason: reason, dayKeys: dayKeys)
+        }
+
+        var results: [BellSchedule] = []
+        for (colIndex, headerCell, date, periods) in columns {
             let dayKey = DateFormatter.isoDay.string(from: date)
 
             if let gradYear = graduationYear {
@@ -119,22 +159,6 @@ enum FinalExamParser {
                 }
             }
 
-            var periods: [Period] = []
-            // Every row after the header: one without a time range (Dec
-            // 2026's 9:00 warning bell) is skipped below anyway.
-            for row in rows.dropFirst() {
-                let (timeStr, periodName) = extractPeriod(from: row, dayColIndex: colIndex)
-                guard let name = periodName, !name.isEmpty,
-                      !isNoise(name),
-                      let (start, end) = parseTimeRange(timeStr)
-                else { continue }
-                periods.append(Period(
-                    id: "\(event.id)-col\(colIndex)-\(periods.count)",
-                    name: normalizeName(name),
-                    startTime: start,
-                    endTime: end
-                ))
-            }
             guard !periods.isEmpty else {
                 print("[FinalExamParser] col\(colIndex) \(dayKey) -> 0 periods extracted, skipping")
                 continue
@@ -150,7 +174,28 @@ enum FinalExamParser {
             ))
         }
         print("[FinalExamParser] done - \(results.count) schedule(s) built for '\(event.title)'")
-        return results
+        return .read(results)
+    }
+
+    /// One day column's periods: each named cell with a time range beside it.
+    private static func periods(inColumn colIndex: Int, rows: [[String]], eventID: String) -> [Period] {
+        var periods: [Period] = []
+        // Every row after the header: one without a time range (Dec 2026's
+        // 9:00 warning bell) is skipped anyway.
+        for row in rows.dropFirst() {
+            let (timeStr, periodName) = extractPeriod(from: row, dayColIndex: colIndex)
+            guard let name = periodName, !name.isEmpty,
+                  !isNoise(name),
+                  let (start, end) = parseTimeRange(timeStr)
+            else { continue }
+            periods.append(Period(
+                id: "\(eventID)-col\(colIndex)-\(periods.count)",
+                name: normalizeName(name),
+                startTime: start,
+                endTime: end
+            ))
+        }
+        return periods
     }
 
     /// The day a header cell like "Tues., May 26 Seniors" names, at the
@@ -319,32 +364,50 @@ final class BellScheduleParser {
     // MARK: - Entry Point
 
     func parse(from event: SchoolEvent, graduationYear: Int? = nil) -> [BellSchedule] {
+        read(from: event, graduationYear: graduationYear).schedules
+    }
+
+    /// The schedules in `event`, and the days it posts that couldn't be read
+    /// (day key → why). ScheduleResolver uses the reasons; parse() is the
+    /// same without them.
+    func read(from event: SchoolEvent, graduationYear: Int? = nil)
+        -> (schedules: [BellSchedule], unreadable: [String: String]) {
         if event.title.lowercased().contains("senior presentation") {
             if let schedule = seniorPresentationSchedule(on: event.startDate, graduationYear: graduationYear) {
-                return [schedule]
+                return ([schedule], [:])
             }
-            return []
+            return ([], [:])
         }
 
         let titleOrDesc = (event.title + " " + (event.description ?? "")).lowercased()
         let looksLikeFinals = event.title.lowercased().contains("final")
             || titleOrDesc.contains("final exam schedule")
         if let html = event.htmlDescription, looksLikeFinals {
-            let schedules = FinalExamParser.parseAll(html: html, event: event, graduationYear: graduationYear)
-            if !schedules.isEmpty { return schedules }
+            switch FinalExamParser.parseTable(html: html, event: event, graduationYear: graduationYear) {
+            case .read(let schedules) where !schedules.isEmpty:
+                return (schedules, [:])
+            case .unreadable(let reason, let dayKeys):
+                return ([], Dictionary(dayKeys.map { ($0, reason) }, uniquingKeysWith: { a, _ in a }))
+            case .read, .notATable:
+                break
+            }
         }
-        if let schedule = parseSingle(from: event) { return [schedule] }
+        if let schedule = parseSingle(from: event) { return ([schedule], [:]) }
         // Nothing readable. No stand-in times: ScheduleResolver reports the
         // day and the app points to the La Salle calendar instead.
-        return []
+        return ([], [:])
     }
 
     private func parseSingle(from event: SchoolEvent) -> BellSchedule? {
         guard let text = event.description, !text.isEmpty else { return nil }
+        // "rn" alone on a line is a line break that lost its backslashes
+        // (\r\n). Second semester 2026-27's Regular postings have one between
+        // every value, which slid the table out of step and left all 50
+        // days unreadable.
         let lines = text
             .components(separatedBy: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+            .filter { !$0.isEmpty && $0 != "rn" }
 
         guard let headerIndex = lines.firstIndex(where: { $0.lowercased() == "period" }) else {
             // Not the stacked table — try one row per line instead.

@@ -257,7 +257,9 @@ are small slants too.
   one posted grade's event.
 - **Class Orientation:** a grade-specific window replaces the generic all-day
   event.
-- **Finals:** one finals event fills in every day of the finals table.
+- **Finals:** one finals event fills in every day of the finals table. If
+  any period the table names can't be read, every day of it shows as
+  unreadable rather than part of the day.
 - **AP exams:** on an exam day a Settings banner offers AP Mode, which puts the exam in the header in place of the class schedule.
 
 ### 3.10 Siri and Shortcuts

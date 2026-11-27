@@ -164,14 +164,20 @@ pull-to-refresh on the day view       ┘
 - **Bell schedule formats.** CalendarWiz descriptions arrive as stacked tables
   (one value per line), one-row-per-line text (`8:00 — 8:40 ..... First
   Period`), HTML finals tables covering several days, or just an image.
-  `BellScheduleParser.parseAll` returns `[BellSchedule]` because one finals
-  event fills in several days.
+  `BellScheduleParser.read` returns `[BellSchedule]` because one finals
+  event fills in several days, plus the days it could tell it read wrong.
+  A finals table is read whole: every period it names must come out with
+  times on some day, or every day of the table is unreadable
+  (`FinalExamParser.TableResult`). A header's weekday corrects a typo'd
+  date.
 - **Read, never guess.** `ScheduleResolver` (pure, so a whole year of the
   real feed runs through it in a test) never fills a day with a stand-in. A
   posting is checked by `ScheduleValidator` before anything uses it: every
   period it declares ("Regular Schedule (1-7)", "(1,3,5,7)", "(2,4,6)") must
   be there — or, without a declaration, the usual set for its type — and no
-  block may end before it starts, repeat, or fall outside 5 AM–6 PM. A day
+  block may end before it starts, repeat, fall outside 5 AM–6 PM, start
+  before the row above it ends, or run long (a class over 3 hours, lunch or
+  break over 75 minutes). A day
   that fails is **unreadable**: `ScheduleEngine.DayState.unreadable`, which
   every switch over day states must handle. The header says "Can't read
   schedule" and opens the La Salle calendar (`AppConstants.schoolCalendarURL`,
