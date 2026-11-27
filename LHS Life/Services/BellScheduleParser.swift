@@ -86,7 +86,7 @@ enum FinalExamParser {
         var results: [BellSchedule] = []
 
         for (colIndex, headerCell) in headerRow.enumerated() {
-            guard let date = dateFromHeader(headerCell) else {
+            guard let date = dateFromHeader(headerCell, near: event.startDate) else {
                 print("[FinalExamParser] col\(colIndex) '\(headerCell)' -> no date, skipping")
                 continue
             }
@@ -120,7 +120,9 @@ enum FinalExamParser {
             }
 
             var periods: [Period] = []
-            for row in rows.dropFirst(2) {
+            // Every row after the header: one without a time range (Dec
+            // 2026's 9:00 warning bell) is skipped below anyway.
+            for row in rows.dropFirst() {
                 let (timeStr, periodName) = extractPeriod(from: row, dayColIndex: colIndex)
                 guard let name = periodName, !name.isEmpty,
                       !isNoise(name),
@@ -151,23 +153,55 @@ enum FinalExamParser {
         return results
     }
 
-    /// Extracts a concrete Date from a header cell like "Tues., May 26 Seniors".
-    /// Returns nil for empty, whitespace-only, or time-only cells.
-    private static func dateFromHeader(_ cell: String) -> Date? {
-        let lower = cell.lowercased()
-        let monthMap: [String: Int] = [
-            "jan":1,"feb":2,"mar":3,"apr":4,"may":5,"jun":6,
-            "jul":7,"aug":8,"sep":9,"oct":10,"nov":11,"dec":12
-        ]
-        guard let month = monthMap.first(where: { lower.contains($0.key) })?.value else { return nil }
-        let words = cell.components(separatedBy: CharacterSet(charactersIn: " .,\t\n"))
-        guard let day = words.compactMap({ Int($0) }).first else { return nil }
-        let year = Calendar.current.component(.year, from: Date())
-        var comps = DateComponents()
-        comps.year = year; comps.month = month; comps.day = day
-        comps.hour = 0; comps.minute = 0; comps.second = 0
-        // The device's midnight, so it keys back to this date (isoDay).
-        return Calendar.current.date(from: comps)
+    /// The day a header cell like "Tues., May 26 Seniors" names, at the
+    /// device's midnight so it keys back to that date (isoDay). Nil for a
+    /// cell with no month and day (blank or a time).
+    ///
+    /// The year is the one that puts the date nearest `near` (the event's
+    /// own day), so January finals posted in December land in January.
+    ///
+    /// When the header's weekday and date disagree, the weekday wins: the
+    /// date moves to the nearest day with that weekday. Two of Dec 2026's
+    /// three tables read "Wed., Dec. 17 / Thurs., Dec. 18 / Fri., Dec. 19",
+    /// a day late against the weekdays, the events' own days, and the first
+    /// table. Read as written they put Wednesday's exams on Thursday.
+    static func dateFromHeader(_ cell: String, near: Date) -> Date? {
+        let months = ["jan", "feb", "mar", "apr", "may", "jun",
+                      "jul", "aug", "sep", "oct", "nov", "dec"]
+        let weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+        let monthDay = #"(?i)\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*(\d{1,2})\b"#
+        // Whole words, so "Juniors" is no month and "Seniors" no weekday.
+        guard let regex = try? NSRegularExpression(pattern: monthDay),
+              let match = regex.firstMatch(in: cell, range: NSRange(cell.startIndex..., in: cell)),
+              let monthRange = Range(match.range(at: 1), in: cell),
+              let dayRange = Range(match.range(at: 2), in: cell),
+              let month = months.firstIndex(of: cell[monthRange].lowercased()).map({ $0 + 1 }),
+              let day = Int(cell[dayRange]), (1...31).contains(day)
+        else { return nil }
+
+        let cal = Calendar.current
+        let year = cal.component(.year, from: near)
+        let candidates = [year - 1, year, year + 1].compactMap {
+            cal.date(from: DateComponents(year: $0, month: month, day: day))
+        }
+        guard var date = candidates.min(by: {
+            abs($0.timeIntervalSince(near)) < abs($1.timeIntervalSince(near))
+        }) else { return nil }
+
+        let weekdayPattern = #"(?i)\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b"#
+        if let wRegex = try? NSRegularExpression(pattern: weekdayPattern),
+           let w = wRegex.firstMatch(in: cell, range: NSRange(cell.startIndex..., in: cell)),
+           let wRange = Range(w.range(at: 1), in: cell),
+           let stated = weekdays.firstIndex(of: cell[wRange].lowercased()).map({ $0 + 1 }) {
+            let actual = cal.component(.weekday, from: date)
+            if stated != actual {
+                // The nearer way round: Wed for a Thursday date is a day back.
+                var shift = (stated - actual + 7) % 7
+                if shift > 3 { shift -= 7 }
+                date = cal.date(byAdding: .day, value: shift, to: date) ?? date
+            }
+        }
+        return date
     }
 
     // MARK: - HTML Table Extraction
@@ -209,13 +243,16 @@ enum FinalExamParser {
     // MARK: - Period Extraction
 
     /// Given a table row and the target day column index, return (timeStr, periodName).
-    /// The time column for a given day column is:
-    ///   - day col 1 (Tuesday)  → time col 0
-    ///   - day col 3+ (Wed–Fri) → time col 2
+    /// A day's times are in the nearest time column to its left. That
+    /// covers both layouts so far: May 2026's had a second time column
+    /// after the first day (time, Tue, time, Wed, Thu, Fri), and Dec 2026's
+    /// has one down the left (time, Wed, Thu, Fri). A fixed "col 2 for
+    /// everything after Tuesday" read Dec's Period 3 as a time and dropped
+    /// Thursday and Friday.
     private static func extractPeriod(from row: [String], dayColIndex: Int) -> (String, String?) {
-        let timeColIndex = dayColIndex <= 1 ? 0 : 2
-        let timeStr = row.indices.contains(timeColIndex) ? row[timeColIndex] : ""
-        let period  = row.indices.contains(dayColIndex)  ? row[dayColIndex]  : nil
+        let period = row.indices.contains(dayColIndex) ? row[dayColIndex] : nil
+        let left = row.indices.prefix(min(dayColIndex, row.count))
+        let timeStr = left.reversed().lazy.map { row[$0] }.first { parseTimeRange($0) != nil } ?? ""
         return (timeStr, period)
     }
 
