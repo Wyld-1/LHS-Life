@@ -8,8 +8,9 @@
 //  carrying its points; fourth sits on a row underneath.
 //
 //  Places count distinct scores, so classes can tie for first or second:
-//  tied classes stand on blocks of the same height, and tied leaders all wear
-//  the crown (the strip gives them all the gold slant). A tie for third is
+//  tied classes stand on blocks of the same height (the strip gives every
+//  tied leader the gold slant). The tallest block is the only mark of first:
+//  there's no crown, which Lion took off (Nov 27). A tie for third is
 //  settled by grade, the younger class taking fourth. Everyone but the
 //  leaders shows, in red, how far behind the next score up they are.
 //
@@ -121,13 +122,7 @@ private struct LeaguePodium: View {
     private func step(_ standing: LeagueStanding) -> some View {
         let team = standing.team
         let yours = team.id == yourTeam
-        let crowned = standing.place == 1 && team.points > 0
         return VStack(spacing: 2) {
-            Image(systemName: "crown.fill")
-                .font(.system(size: 18))
-                .foregroundStyle(Color.lsSlash)
-                .opacity(crowned ? 1 : 0)
-                .padding(.bottom, LS.xs)
             Text(team.grade)
                 .font(.system(size: 17, weight: .black, design: .rounded))
                 .foregroundStyle(yours ? team.color : Color.lsPrimary)
