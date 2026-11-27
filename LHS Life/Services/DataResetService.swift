@@ -38,6 +38,7 @@ enum DataResetService {
         CalendarStore.shared.clearAll()
         SportsStore.shared.clearCache()
         LeagueStore.shared.clearCache()
+        DayOverrideStore.shared.clearCache()
 
         // Widgets hold their own rendered timelines and would otherwise keep
         // showing the cleared schedule until their next scheduled refresh.

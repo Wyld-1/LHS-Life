@@ -69,9 +69,11 @@ class MockKV {
 // ── fetch mock ───────────────────────────────────────────────────────────────
 let calls = [];
 let responder = () => ({ status: 200, body: "" });
-globalThis.fetch = async (url, init) => {
-  const headers = Object.fromEntries(Object.entries(init.headers).map(([k, v]) => [k.toLowerCase(), v]));
-  const call = { url, headers, body: JSON.parse(init.body) };
+globalThis.fetch = async (url, init = {}) => {
+  const headers = Object.fromEntries(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+  let body = null;
+  try { body = init.body ? JSON.parse(init.body) : null; } catch { body = init.body; }
+  const call = { url: String(url), headers, body, init };
   calls.push(call);
   const r = responder(call);
   return new Response(r.body, { status: r.status, headers: { "apns-id": "id-" + calls.length, "apns-request-id": "req-" + calls.length } });
@@ -434,7 +436,7 @@ await test("/status is a self-contained HTML dashboard; phone text can't break o
   assert.match(r.headers.get("content-type"), /text\/html/);
   assert.equal(r.headers.get("cache-control"), "no-store");
   const html = await r.text();
-  assert.match(html, /<title>LHS Life APNS Support<\/title>/);
+  assert.match(html, /<title>LHS Life Dashboard<\/title>/);
   assert.ok(!html.includes("__STATUS_DATA__"));
   assert.ok(!html.includes("</script><img"), "no tag can close the data block");
   const data = JSON.parse(html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
@@ -493,7 +495,7 @@ await test("dashboard warnings: unreadable days from today on, while phones stil
   setClock(2026, 11, 2, 7, 0);
   await report("2026-11-02", "posted periods 1–7, found 0, 3, 5 — Liturgy with Professional Dress");
   const html = await (await worker.fetch(new Request("https://w.example/status", { headers: { authorization: `Bearer ${SECRET}` } }), env)).text();
-  assert.match(html, /function scheduleWarnings\(\)/);
+  assert.match(html, /function openUnreadable\(\)/);
   const data = JSON.parse(html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(data.issues.scheduleWarnings[0].day, "2026-11-02");
 });
@@ -522,7 +524,7 @@ await test("dashboard sign-in: page, cookie for a year, GET only, tamper/expiry/
   let r = await go("/status", { headers: html });
   assert.equal(r.status, 401); assert.equal(r.headers.get("www-authenticate"), null);
   const page = await r.text();
-  assert.match(page, /<form method="post" action="\/login">/);
+  assert.match(page, /<form method="post" action="\/login"/);
   assert.match(page, /name="next" value="\/status"/);
   r = await go("/status.json");
   assert.equal(r.status, 401); assert.match(r.headers.get("www-authenticate"), /^Basic /);
@@ -844,7 +846,7 @@ await test("league: rows stay seniors-to-freshmen; places follow the app's tie r
   const set = async (team, pts) => { const b = new FormData(); b.set("team", team); b.set("points", String(pts)); await go("/league", { method: "POST", headers: { "x-lhs-auth": "dash" }, body: b }); };
   const rows = async () => {
     const page = await (await go("/league", { headers: { "x-lhs-auth": "dash" } })).text();
-    return [...page.matchAll(/<span class="rank">(\d)<\/span>\s*<div class="who"><b>(\w+)<\/b>/g)].map(m => `${m[2]}:${m[1]}`);
+    return [...page.matchAll(/<span class="rank">(\d)<\/span>\s*<div class="who"><b[^>]*>(\w+)<\/b>/g)].map(m => `${m[2]}:${m[1]}`);
   };
   await set("charge", 140); await set("shock", 185); await set("voltage", 385); await set("flash", 380);
   assert.deepEqual(await rows(), ["Flash:2", "Voltage:1", "Shock:3", "Charge:4"]);
@@ -871,6 +873,176 @@ await test("league: changes refused from other sites, without sign-in, or with t
   assert.equal(env.TOKENS.ops.put, 0);
   assert.equal((await post({ "x-lhs-auth": "dash" })).status, 303, "scripts can, with the dashboard password");
   assert.equal((await req(env, "GET", "/league.json")).data.teams[3].points, 10);
+});
+
+// ── Day fixes ────────────────────────────────────────────────────────────────
+console.log("day fixes");
+
+async function editorSession(env) {
+  const f = new FormData(); f.set("password", "dash");
+  const r = await worker.fetch(new Request("https://w.example/login", { method: "POST", body: f }), env);
+  return r.headers.get("set-cookie").split(";")[0];
+}
+function fixPost(env, payload, headers) {
+  return worker.fetch(new Request("https://w.example/overrides", {
+    method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(payload),
+  }), env).then(async r => ({ status: r.status, data: await r.json().catch(() => null) }));
+}
+const finals = {
+  bells: "fixed",
+  schedules: {
+    all: { type: "Finals", periods: [
+      { name: "Period 3", start: "09:05", end: "10:35" }, { name: "Break", start: "10:35", end: "10:50" },
+      { name: "Period 4", start: "10:55", end: "12:25" }, { name: "Lunch", start: "12:25", end: "12:55" },
+      { name: "Period 7", start: "13:00", end: "14:30" }] },
+  },
+  events: [{ title: "Hot cocoa in the commons", allDay: false, start: "12:30", end: "12:50", location: "Commons", category: "Student Activities" }],
+  note: "Table dates were a day late",
+};
+
+await test("fixes: the app reads them with its secret only; empty before any", async () => {
+  setClock(2026, 12, 1, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const r = await req(env, "GET", "/overrides.json");
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data, { version: 1, updated: null, days: {} });
+  assert.equal((await req(env, "GET", "/overrides.json", { auth: "dash" })).status, 401, "the dashboard password isn't the app's");
+  assert.equal((await req(env, "GET", "/overrides.json", { auth: null })).status, 401);
+});
+
+await test("fixes: saved from the signed-in dashboard, read back by the app, logged, removed", async () => {
+  setClock(2026, 12, 1, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const cookie = await editorSession(env);
+  const same = { cookie, origin: "https://w.example", "sec-fetch-site": "same-origin" };
+  let r = await fixPost(env, { day: "2026-12-17", entry: finals }, same);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.entry.bells, "fixed");
+  assert.equal(r.data.entry.events[0].id, "e1", "an event gets an id");
+  assert.equal(r.data.log[0].summary, "Bells fixed: Finals, 5 periods · 1 event");
+
+  const app = (await req(env, "GET", "/overrides.json")).data;
+  const day = app.days["2026-12-17"];
+  assert.deepEqual(day.schedules.all.periods.map(p => p.name), ["Period 3", "Break", "Period 4", "Lunch", "Period 7"]);
+  assert.equal(day.events[0].start, "12:30");
+  assert.equal(day.note, "Table dates were a day late");
+  assert.ok(day.updated);
+  assert.equal(app.log, undefined, "the app never gets the log");
+
+  const st = (await req(env, "GET", "/status.json", { auth: "dash" })).data;
+  assert.equal(st.overrides.days["2026-12-17"].bells, "fixed");
+  assert.ok(st.options.scheduleTypes.includes("Finals"));
+
+  // No classes, then nothing left: the day goes away.
+  r = await fixPost(env, { day: "2026-12-18", entry: { bells: "none" } }, same);
+  assert.equal(r.status, 200); assert.equal(r.data.log[0].summary, "No classes");
+  r = await fixPost(env, { day: "2026-12-18", entry: { bells: "posted", events: [], note: "" } }, same);
+  assert.equal(r.data.entry, null);
+  r = await fixPost(env, { day: "2026-12-17", entry: null }, same);
+  assert.equal(r.data.log[0].summary, "Fixes removed");
+  assert.deepEqual((await req(env, "GET", "/overrides.json")).data.days, {});
+});
+
+await test("fixes: calendar events hidden for a day, by UID; a day with only that is kept", async () => {
+  setClock(2026, 12, 1, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const go = entry => fixPost(env, { day: "2026-12-17", entry }, { "x-lhs-auth": "dash" });
+  let r = await go({ bells: "posted", hidden: ["61397192879478@www.calendarwiz.com", " 61397192879478@www.calendarwiz.com ", "x@y"] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.entry.hidden, ["61397192879478@www.calendarwiz.com", "x@y"], "trimmed, no repeats");
+  assert.equal(r.data.log[0].summary, "2 hidden");
+  assert.deepEqual((await req(env, "GET", "/overrides.json")).data.days["2026-12-17"].hidden, ["61397192879478@www.calendarwiz.com", "x@y"]);
+  r = await go({ bells: "none", hidden: ["x@y"] });
+  assert.equal(r.data.log[0].summary, "No classes · 1 hidden");
+  assert.match((await go({ hidden: [42] })).data.error, /isn't a calendar event/);
+  assert.match((await go({ hidden: Array.from({ length: 51 }, (_, i) => "u" + i) })).data.error, /at most 50/);
+  r = await go({ bells: "posted", hidden: [] });
+  assert.equal(r.data.entry, null, "nothing left: the day goes away");
+});
+
+await test("fixes: the app's checks, in plain English", async () => {
+  setClock(2026, 12, 1, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const go = entry => fixPost(env, { day: "2026-12-17", entry }, { "x-lhs-auth": "dash" });
+  const fixed = periods => ({ bells: "fixed", schedules: { all: { type: "Finals", periods } } });
+  const cases = [
+    [fixed([{ name: "Period 1", start: "08:00", end: "08:50" }, { name: "Period 2", start: "08:35", end: "09:45" }]), /Period 2 starts before Period 1 ends/],
+    [fixed([{ name: "Period 1", start: "09:05", end: "13:35" }]), /runs 270 minutes, more than 180/],
+    [fixed([{ name: "Lunch", start: "11:45", end: "13:45" }]), /Lunch runs 120 minutes/],
+    [fixed([{ name: "Period 1", start: "09:00", end: "08:00" }]), /ends before it starts/],
+    [fixed([{ name: "Period 1", start: "04:00", end: "04:50" }]), /outside the school day/],
+    [fixed([{ name: "Period 1", start: "08:00", end: "08:40" }, { name: "Period 1", start: "09:00", end: "09:40" }]), /listed twice/],
+    [fixed([{ name: "Period 1", start: "8:00", end: "08:40" }]), /needs a start and an end/],
+    [fixed([]), /at least one period/],
+    [{ bells: "fixed", schedules: {} }, /needs its bells/],
+    [{ bells: "fixed", schedules: { all: fixed([{ name: "P", start: "08:00", end: "08:40" }]).schedules.all, seniors: {} } }, /for everyone/],
+    [{ bells: "sometimes" }, /posted, fixed or none/],
+    [{ events: [{ title: " " }] }, /needs a title/],
+    [{ events: [{ title: "Rally", allDay: false, start: "14:00", end: "13:00" }] }, /ends before it starts/],
+    [{ events: Array.from({ length: 21 }, (_, i) => ({ title: "E" + i })) }, /at most 20/],
+  ];
+  for (const [entry, message] of cases) {
+    const r = await go(entry);
+    assert.equal(r.status, 400, JSON.stringify(entry));
+    assert.match(r.data.error, message);
+  }
+  assert.equal((await fixPost(env, { day: "12/17", entry: null }, { "x-lhs-auth": "dash" })).status, 400);
+  assert.match((await fixPost(env, { day: "2028-06-01", entry: { bells: "none" } }, { "x-lhs-auth": "dash" })).data.error, /too far/);
+  assert.equal(env.TOKENS.ops.put, 0, "nothing was saved");
+  // Back to back is fine, unknown types become Custom, unknown categories Student Activities.
+  const ok = await go({ bells: "fixed", schedules: { all: { type: "Whatever", periods: [
+    { name: "Period 1", start: "08:00", end: "09:30" }, { name: "Break", start: "09:30", end: "09:40" }, { name: "Liturgy", start: "09:40", end: "13:40" }] } },
+    events: [{ title: "Mass", category: "Nope" }] });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.entry.schedules.all.type, "Custom");
+  assert.equal(ok.data.entry.events[0].category, "Student Activities");
+  assert.equal(ok.data.entry.events[0].allDay, true);
+});
+
+await test("fixes: changes refused from other sites, without sign-in, or with the app's secret", async () => {
+  setClock(2026, 12, 1, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const cookie = await editorSession(env);
+  const payload = { day: "2026-12-17", entry: { bells: "none" } };
+  assert.equal((await fixPost(env, payload, { cookie, origin: "https://evil.example", "sec-fetch-site": "cross-site" })).status, 401);
+  assert.equal((await fixPost(env, payload, { cookie })).status, 401, "no Sec-Fetch-Site/Origin");
+  assert.equal((await fixPost(env, payload, { origin: "https://w.example", "sec-fetch-site": "same-origin" })).status, 401, "no cookie");
+  assert.equal((await fixPost(env, payload, { authorization: `Bearer ${SECRET}` })).status, 401, "the app's secret can't change fixes");
+  assert.equal(env.TOKENS.ops.put, 0);
+});
+
+await test("fixes: days more than 30 days past drop off on the next save", async () => {
+  setClock(2026, 12, 1, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const save = day => fixPost(env, { day, entry: { bells: "none" } }, { "x-lhs-auth": "dash" });
+  await save("2026-12-02");
+  setClock(2027, 1, 5, 9, 0);
+  await save("2027-01-06");
+  assert.deepEqual(Object.keys((await req(env, "GET", "/overrides.json")).data.days), ["2027-01-06"]);
+});
+
+await test("/feed.ics: the La Salle calendar passed through for the signed-in dashboard", async () => {
+  setClock(2026, 12, 1, 9, 0);
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const ics = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nSUMMARY:FINAL EXAMS 1 & 2\r\nDTSTART:20261216T170000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+  responder = call => call.url.includes("calendarwiz.com") ? { status: 200, body: ics } : { status: 200, body: "" };
+  let r = await worker.fetch(new Request("https://w.example/feed.ics", { headers: { "x-lhs-auth": "dash" } }), env);
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get("content-type"), /text\/calendar/);
+  assert.equal(await r.text(), ics);
+  assert.match(calls[0].url, /crd=lasalleyakima/);
+  assert.equal((await req(env, "GET", "/feed.ics")).status, 401, "the app's secret doesn't open it");
+  responder = () => ({ status: 503, body: "down" });
+  r = await worker.fetch(new Request("https://w.example/feed.ics", { headers: { "x-lhs-auth": "dash" } }), env);
+  assert.equal(r.status, 502);
+  assert.match(await r.text(), /answered 503/);
+});
+
+await test("/ goes to the dashboard", async () => {
+  const env = makeEnv({ DASHBOARD_PASSWORD: "dash" });
+  const r = await worker.fetch(new Request("https://w.example/", { headers: { "x-lhs-auth": "dash" } }), env);
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get("location"), "/status");
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);

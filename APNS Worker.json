@@ -25,11 +25,12 @@
  *   /health   Alive? Password set? Did the latest bell's broadcast go out?
  *             Prints "broadcast: ok, last 08:55" or "broadcast: FAILED …" —
  *             point an uptime monitor at it and alert on FAILED.
- *   /status   Start here: a dashboard with charts. Today's bells and whether
- *             each went out, how long Apple took, problem reports from the
- *             past week. A dropdown picks the day
- *             (up to 3 back). /status.json?day=yyyy-MM-dd is the same data
- *             as JSON, for scripts.
+ *   /status   Start here (also /): the dashboard. Health in four tiles
+ *             (today's bells, days phones can't read, problem reports, day
+ *             fixes), details on demand, then a calendar of the La Salle
+ *             calendar (loaded through /feed.ics) where any day can be
+ *             fixed: classes or not, its bells, added or hidden events. See "Day
+ *             fixes". /status.json is the same data, for scripts.
  *   /league   Lightning League: the four classes' points, and one form for
  *             ASB: points (negative takes away), a class, an optional note.
  *             Every change is logged on the page. The app reads /league.json
@@ -39,14 +40,14 @@
  *             answered. Default sandbox (Xcode builds). production reaches
  *             every student; ending them there also needs &confirm=yes.
  *
- * POST /bells and /report belong to the app. POST /register and DELETE
+ * POST /bells, /report and GET /overrides.json belong to the app. POST /register and DELETE
  * /unregister answer 410: they served the per-phone system that versions
  * 1.2.0 and earlier used, retired in October 2026 once no phone was left on it.
  *
  * In KV: bells:{day}:{hash}, one per distinct schedule, its minutes in the
  * metadata; broadcast:{day}, what was sent and Apple's answers; issue:…, a
  * reported problem (7 days); league, the Lightning League scores and their
- * last 100 changes (kept until changed). The first two expire after 3 days. Nothing
+ * last 100 changes (kept until changed); overrides, the day fixes. The first two expire after 3 days. Nothing
  * reads registry:devices or capacity:observed any more; if they're still
  * there, they're left over from the per-phone system and safe to delete.
  *
@@ -86,12 +87,18 @@ export default {
       return new Response(null, { status: 303, headers: { location: "/login", "set-cookie": `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict`, "cache-control": "no-store" } });
     }
 
-    // Lightning League changes come from a signed-in browser's form, so they
-    // get their own check (see requireLeagueEditor) before the general one.
+    // Changes come from a signed-in browser's own pages (the League form, the
+    // dashboard's day editor), so they get their own check (see requireEditor)
+    // before the general one, which only lets the sign-in cookie look.
     if (request.method === "POST" && url.pathname === "/league") {
-      const refused = await requireLeagueEditor(request, env);
+      const refused = await requireEditor(request, env);
       if (refused) return refused;
       return handleLeagueChange(request, env);
+    }
+    if (request.method === "POST" && url.pathname === "/overrides") {
+      const refused = await requireEditor(request, env);
+      if (refused) return refused;
+      return handleOverrideChange(request, env);
     }
 
     const denied = await requireAuth(request, env, APP_ROUTES.has(`${request.method} ${url.pathname}`) ? "app" : "admin");
@@ -103,6 +110,15 @@ export default {
     }
     if (request.method === "GET" && url.pathname === "/league.json") {
       return leagueJSON(await leagueRecord(env));
+    }
+
+    // Day fixes: what the app reads (its secret), and the La Salle calendar
+    // for the dashboard's own calendar (see handleFeed).
+    if (request.method === "GET" && url.pathname === "/overrides.json") {
+      return overridesJSON(await overridesRecord(env));
+    }
+    if (request.method === "GET" && url.pathname === "/feed.ics") {
+      return handleFeed();
     }
 
     // The app reports its day's bell times. See handleBells.
@@ -140,6 +156,10 @@ export default {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: "day must look like 2026-10-19." }, 400);
       const data = await statusData(env, day);
       return url.pathname === "/status.json" ? json(data, 200) : statusPage(data);
+    }
+
+    if (request.method === "GET" && url.pathname === "/") {
+      return new Response(null, { status: 303, headers: { location: "/status", "cache-control": "no-store" } });
     }
 
     return new Response("LHS Life APNS Support", { status: 200 });
@@ -211,7 +231,7 @@ function missingSecret() {
  * nothing else; every other route is for people and takes the dashboard
  * password. The two never open each other's doors.
  */
-const APP_ROUTES = new Set(["POST /bells", "POST /report", "POST /register", "DELETE /unregister", "GET /league.json"]);
+const APP_ROUTES = new Set(["POST /bells", "POST /report", "POST /register", "DELETE /unregister", "GET /league.json", "GET /overrides.json"]);
 
 /**
  * The password for everything a person opens: DASHBOARD_PASSWORD, set in the
@@ -375,31 +395,56 @@ async function handleLogin(request, env) {
   });
 }
 
+/**
+ * The look the sign-in and League pages share with the dashboard: the app's
+ * colors (DesignSystem.swift), its rounded type, white or dark plates, and
+ * the gold slant behind the page title. Plain CSS, nothing loaded.
+ */
+const PAGE_CSS = `
+:root{--bg:#F2F3F7;--surface:#FFFFFF;--raised:#F7F8FA;--text:#0A0C10;--muted:#5B6472;--faint:#9AA1AF;--line:#E3E6EC;--blue:#2F5FC4;--slash:#F5B800;--bad:#D64545;--good:#1F9968;
+--shadow:0 1px 2px rgba(10,12,16,.05),0 6px 18px rgba(10,12,16,.06);--sheen:linear-gradient(180deg,rgba(255,255,255,0),rgba(10,12,16,.025));
+--round:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#0A0C10;--surface:#13161C;--raised:#1C2029;--text:#FFFFFF;--muted:#8A93A8;--faint:#4A5168;--line:#262B36;--blue:#3A6FD8;--bad:#FF6B6B;--good:#34C78A;
+--shadow:0 1px 0 rgba(255,255,255,.04) inset,0 8px 24px rgba(0,0,0,.35);--sheen:radial-gradient(120% 140% at 0% 0%,rgba(255,255,255,.06),rgba(255,255,255,0) 60%);color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.block{background:var(--surface);background-image:var(--sheen);border-radius:16px;box-shadow:var(--shadow)}
+.eyebrow{font:700 11px/1.2 var(--round);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.title{margin:2px 0 0;font:800 30px/1.1 var(--round);letter-spacing:-.01em}
+.title span{position:relative;z-index:0;padding:0 6px;color:#0A0C10}
+.title span::before{content:"";position:absolute;inset:4px -2px 2px;z-index:-1;background:var(--slash);clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%)}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;background:var(--surface);box-shadow:var(--shadow);color:var(--text);text-decoration:none;font:600 14px/1 var(--round);border:0}
+.pill .chev{color:var(--muted)}
+input,select,textarea{width:100%;background:var(--raised);border:1px solid transparent;border-radius:10px;padding:10px 12px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--blue);background:var(--surface)}
+.btn{border:0;border-radius:999px;padding:11px 18px;font:700 15px/1 var(--round);background:var(--blue);color:#fff;cursor:pointer}
+.error{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad);border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600}
+.muted{color:var(--muted)}
+`;
+
 /** The sign-in page, in the dashboard's colors. */
 function loginPage(next, error, status) {
   const esc = text => String(text).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
-<title>Sign in · LHS Life APNS Support</title>
-<style>
-:root{--bg:#f2f3f7;--card:#fff;--text:#0a0c10;--muted:#5b6472;--line:#e3e6ec;--accent:#2f5fc4;--gold:#a8790a;--bad:#d64545;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0a0c10;--card:#13161c;--text:#fff;--muted:#8a93a8;--line:#262b36;--accent:#3a6fd8;--gold:#f5b800;--bad:#ff6b6b;color-scheme:dark}}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:16px}
-form{width:100%;max-width:360px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
-h1{font-size:20px;margin:0}h1::after{content:"";display:block;width:40px;height:3px;border-radius:2px;background:var(--gold);margin:6px 0 14px}
-label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
-input{width:100%;font:inherit;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
-button{width:100%;margin-top:14px;font:inherit;font-weight:600;padding:10px;border:0;border-radius:9px;background:var(--accent);color:#fff;cursor:pointer}
-.error{color:var(--bad);font-size:13px;margin:10px 0 0}
+<title>Sign in · LHS Life</title>
+<style>${PAGE_CSS}
+body{min-height:100vh;display:grid;place-items:center;padding:16px}
+form{width:100%;max-width:360px;padding:24px 22px 22px}
+.title{margin-bottom:18px}
+label{display:block;margin:0 0 6px}
+.btn{width:100%;margin-top:14px}
+.error{margin:12px 0 0}
 </style></head><body>
-<form method="post" action="/login">
-<h1>LHS Life APNS Support</h1>
+<form method="post" action="/login" class="block">
+<div class="eyebrow">LHS Life</div>
+<h1 class="title"><span>Dashboard</span></h1>
 <input type="hidden" name="next" value="${esc(next)}">
-<input type="text" name="username" value="LHS Life APNS Support" autocomplete="username" hidden>
-<label for="password">Password</label>
+<input type="text" name="username" value="LHS Life Dashboard" autocomplete="username" hidden>
+<label for="password" class="eyebrow">Password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
 ${error ? `<p class="error" role="alert">${esc(error)}</p>` : ""}
-<button type="submit">Sign in</button>
+<button type="submit" class="btn">Sign in</button>
 </form></body></html>`;
   return new Response(html, {
     status,
@@ -1042,6 +1087,8 @@ async function statusData(env, day) {
     health,
     broadcast: await readBroadcastStatus(env, day),
     issues: await readIssues(env),
+    overrides: await overridesRecord(env).then(r => ({ days: r.days, updated: r.updated, log: r.log.slice(0, 20) })),
+    options: { scheduleTypes: SCHEDULE_TYPES, eventCategories: EVENT_CATEGORIES },
   };
 }
 
@@ -1148,542 +1195,946 @@ const STATUS_PAGE_HTML = String.raw`<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>LHS Life APNS Support</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='22' fill='%232f5fc4'/><path d='M58 8 22 56h24l-6 36 38-50H54z' fill='%23f5b800'/></svg>">
+<title>LHS Life Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232F5FC4'/%3E%3Cpath d='M9 24 13 8h12l-4 16z' fill='%23F5B800'/%3E%3C/svg%3E">
 <style>
-/* La Salle colors, the same values as the app's DesignSystem.swift:
-   royal blue and gold for the brand, the app's own surfaces and text.
-   Good news is blue rather than green, which clashes with the gold.
-   Light first, then dark. */
-:root{--bg:#f2f3f7;--card:#fff;--text:#0a0c10;--muted:#5b6472;--line:#e3e6ec;--soft:#f2f3f7;--accent:#2f5fc4;--on-accent:#fff;--gold:#a8790a;--ok:#2f5fc4;--bad:#d64545;--warn:#c9691f;--idle:#9aa1af;--c3:#6425c4;--c4:#0e8c7a;--c5:#b8368a;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0a0c10;--card:#13161c;--text:#fff;--muted:#8a93a8;--line:#262b36;--soft:#1c2029;--accent:#3a6fd8;--on-accent:#fff;--gold:#f5b800;--ok:#3a6fd8;--bad:#ff6b6b;--warn:#fb923c;--idle:#646c82;--c3:#7c3aed;--c4:#2dd4bf;--c5:#f472b6;color-scheme:dark}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
-main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
-a{color:var(--accent)}
-h1{font-size:22px;margin:0;letter-spacing:-.01em}
-h1::after{content:"";display:block;width:44px;height:3px;border-radius:2px;background:var(--gold);margin-top:6px}
-h2{font-size:17px;margin:0}
-.sub,.desc,.hint,.muted{color:var(--muted)}
-.sub{font-size:13px}
-.top{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:16px}
-.controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-select,button,.btn{font:inherit;font-size:14px;padding:7px 12px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--text);max-width:100%}
-button,.btn{cursor:pointer;text-decoration:none;display:inline-block}
-button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
-button:disabled{opacity:.6;cursor:default}
-.banner{display:flex;gap:12px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-left:5px solid var(--idle);border-radius:12px;padding:12px 16px;margin-bottom:16px}
-.banner.ok{border-left-color:var(--ok)}.banner.bad{border-left-color:var(--bad)}.banner.warn{border-left-color:var(--warn)}
-.banner b{display:block;font-size:16px}
-.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
-.kpi{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
-.kpi .label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
-.kpi .value{font-size:24px;font-weight:650;margin-top:2px;line-height:1.25}
-.kpi .value.bad{color:var(--bad)}
-.kpi .hint{font-size:12px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px;min-width:0}
-.cardhead{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:flex-start;margin-bottom:12px}
-.cardhead .desc{font-size:13px;margin:2px 0 0;max-width:640px}
-.filters{display:flex;gap:8px;flex-wrap:wrap}
-.empty{color:var(--muted);padding:18px 0;text-align:center}
-.timeline .row{display:grid;grid-template-columns:150px minmax(0,1fr);gap:10px;align-items:center;margin:8px 0}
-.timeline .name{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.timeline .name small{display:block;color:var(--muted);font-size:11px}
-.track{position:relative;height:26px;background:var(--soft);border-radius:7px}
-.tick{position:absolute;top:4px;bottom:4px;width:4px;margin-left:-2px;border-radius:2px}
-.s-sent{background:var(--ok)}.s-missed{background:var(--bad)}.s-late{background:var(--warn)}
-.s-upcoming{background:transparent;box-shadow:inset 0 0 0 1.5px var(--idle)}.s-outside{background:var(--idle)}
-.nowline{position:absolute;top:-5px;bottom:-5px;width:2px;margin-left:-1px;background:var(--gold);border-radius:1px}
-.axis{position:relative;height:16px;font-size:11px;color:var(--muted)}
-.axis span{position:absolute;transform:translateX(-50%);white-space:nowrap}
-.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--muted);margin-top:10px}
-.legend i,.chip i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
-.chip{font-size:12px;padding:3px 9px;border-radius:999px;background:var(--soft);white-space:nowrap}
-.chartbox{padding-left:34px;margin:4px 0 6px}
-.ytitle{font-size:12px;color:var(--muted);margin:0 0 10px -34px}
-.plot{position:relative;border-bottom:1px solid var(--line)}
-.gridline{position:absolute;left:0;right:0;border-top:1px dashed var(--line)}
-.gridline span{position:absolute;left:-34px;width:28px;text-align:right;font-size:11px;line-height:1;color:var(--muted);transform:translateY(-50%)}
-.tbar{position:absolute;bottom:0;width:7px;margin-left:-3.5px;border-radius:3px 3px 0 0}
-.chartbox .axis{margin-top:4px}
-.cols{position:absolute;inset:0;display:flex;gap:8px;padding:0 4px}
-.col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;border-radius:6px 6px 0 0;cursor:pointer;min-width:0}
-.col.picked{background:var(--soft)}
-.col .total{font-size:11px;color:var(--muted);margin-bottom:3px}
-.stack{width:100%;max-width:44px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 0 0;overflow:hidden}
-.xlabels{display:flex;gap:8px;padding:5px 4px 0;font-size:11px;color:var(--muted)}
-.xlabels span{flex:1;text-align:center;white-space:nowrap;overflow:hidden;min-width:0}
-.issue{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
-.warnlist{margin:8px 0;padding-left:18px;font-size:14px;overflow-wrap:anywhere}
-.warnlist li{margin:3px 0}
-.issue .line{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap}
-.issue .count{font-weight:650;white-space:nowrap}
-.issue .meta{font-size:12px;color:var(--muted);margin-top:2px}
-.issue .example{font-size:13px;margin-top:6px;overflow-wrap:anywhere}
-.badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--soft);margin-right:6px;vertical-align:1px}
-details{margin-top:10px}
-summary{cursor:pointer;font-size:13px;color:var(--muted)}
-.tablewrap{overflow-x:auto;margin-top:8px}
-table{width:100%;border-collapse:collapse;font-size:13px}
-th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;vertical-align:top}
-th{font-weight:600;color:var(--muted);font-size:12px}
-td.wrap{white-space:normal;min-width:180px;overflow-wrap:anywhere}
-.ok-text{color:var(--ok)}.bad-text{color:var(--bad)}
-.tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
-.tool{border:1px solid var(--line);border-radius:10px;padding:12px}
-.tool a{font-weight:600;text-decoration:none}
-.tool p{margin:4px 0 0;font-size:13px;color:var(--muted)}
-footer{font-size:12px;color:var(--muted);margin-top:8px}
-.error{border-left-color:var(--bad)}
-@media (max-width:640px){
-  .timeline .row{grid-template-columns:minmax(0,1fr);gap:4px}
-  .timeline .row .name small{display:inline;margin-left:6px}
-  .axis .odd{display:none}
-  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .kpi .value{font-size:21px}
+:root{
+  --bg:#F2F3F7;--surface:#FFFFFF;--raised:#F7F8FA;--text:#0A0C10;--muted:#5B6472;--faint:#9AA1AF;--line:#E3E6EC;
+  --blue:#2F5FC4;--gold:#A8790A;--slash:#F5B800;--bad:#D64545;--good:#1F9968;--warn:#C9691F;
+  --shadow:0 1px 2px rgba(10,12,16,.05),0 6px 18px rgba(10,12,16,.06);
+  --sheen:linear-gradient(180deg,rgba(255,255,255,0) 0%,rgba(10,12,16,.025) 100%);
+  --round:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
 }
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0A0C10;--surface:#13161C;--raised:#1C2029;--text:#FFFFFF;--muted:#8A93A8;--faint:#4A5168;--line:#262B36;
+  --blue:#3A6FD8;--gold:#F5B800;--bad:#FF6B6B;--good:#34C78A;--warn:#FB923C;
+  --shadow:0 1px 0 rgba(255,255,255,.04) inset,0 8px 24px rgba(0,0,0,.35);
+  --sheen:radial-gradient(120% 140% at 0% 0%,rgba(255,255,255,.06),rgba(255,255,255,0) 60%);
+  color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:var(--blue)}
+.wrap{max-width:1180px;margin:0 auto;padding:20px 20px 120px}
+.block{background:var(--surface);background-image:var(--sheen);border-radius:16px;box-shadow:var(--shadow)}
+.eyebrow{font:700 11px/1.2 var(--round);letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.muted{color:var(--muted)}.small{font-size:13px}
+.slant{clip-path:polygon(var(--lean,7px) 0,100% 0,calc(100% - var(--lean,7px)) 100%,0 100%)}
+
+/* Header */
+.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:4px 0 18px}
+.brand h1{margin:2px 0 0;font:800 30px/1.1 var(--round);letter-spacing:-.01em}
+.brand h1 span{position:relative;z-index:0;padding:0 6px;margin-left:2px}
+.brand h1 span::before{content:"";position:absolute;inset:4px -2px 2px;z-index:-1;background:var(--slash);clip-path:polygon(9px 0,100% 0,calc(100% - 9px) 100%,0 100%)}
+.brand h1 span{color:#0A0C10}
+.links{display:flex;gap:8px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:999px;background:var(--surface);box-shadow:var(--shadow);color:var(--text);text-decoration:none;font:600 14px/1 var(--round);border:0}
+.pill:hover{background:var(--raised)}
+.pill .chev{color:var(--muted)}
+.notice{margin:0 0 16px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--warn) 14%,transparent);color:var(--text);font-size:14px}
+
+/* Health */
+.health{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.tile{display:block;width:100%;border:0;margin:0;text-align:left;color:inherit;font:inherit;padding:14px 16px 13px;cursor:default}
+button.tile{cursor:pointer}
+button.tile:hover{filter:brightness(.985)}
+@media (prefers-color-scheme:dark){button.tile:hover{filter:brightness(1.12)}}
+button.tile:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.tile .value{display:flex;align-items:center;gap:8px;margin:6px 0 2px;font:800 22px/1.15 var(--round)}
+.tile .sub{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{width:9px;height:9px;border-radius:50%;flex:none;background:var(--faint)}
+.dot.good{background:var(--good)}.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}.dot.blue{background:var(--blue)}
+.tile.open{box-shadow:0 0 0 2px var(--blue),var(--shadow)}
+@media (max-width:860px){.health{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+.drawer{padding:16px 18px;margin-bottom:12px}
+.drawer h2{margin:0 0 10px;font:800 17px/1.2 var(--round)}
+.bells{display:flex;flex-wrap:wrap;gap:6px}
+.bell{padding:4px 9px;border-radius:8px;background:var(--raised);font:600 13px/1.3 var(--round);font-variant-numeric:tabular-nums}
+.bell.sent{color:var(--good)}.bell.missed{color:#fff;background:var(--bad)}.bell.late{color:var(--warn)}.bell.upcoming,.bell.outside{color:var(--muted)}
+.report{border-top:1px solid var(--line);padding:10px 0}
+.report:first-of-type{border-top:0}
+.report summary{cursor:pointer;list-style:none;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.report summary::-webkit-details-marker{display:none}
+.report b{font-family:var(--round)}
+.count{font:700 12px/1 var(--round);padding:3px 7px;border-radius:999px;background:var(--raised);color:var(--muted)}
+.report .detail{margin:6px 0 0;font-size:13px;color:var(--muted);word-break:break-word}
+.report table{width:100%;border-collapse:collapse;font-size:12px;margin-top:6px}
+.report td{padding:4px 6px 4px 0;border-top:1px solid var(--line);color:var(--muted);vertical-align:top;word-break:break-word}
+.log li{list-style:none;padding:7px 0;border-top:1px solid var(--line);display:flex;gap:10px;flex-wrap:wrap}
+.log{margin:0;padding:0}.log li:first-child{border-top:0}
+.linkish{all:unset;color:var(--blue);cursor:pointer;font-weight:600}
+
+/* Calendar + day */
+.main{display:grid;grid-template-columns:minmax(320px,430px) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.main{grid-template-columns:1fr}}
+.cal{padding:16px 14px 14px;position:sticky;top:16px}
+@media (max-width:900px){.cal{position:static}}
+.cal-head{display:flex;align-items:center;gap:6px;margin:0 4px 10px}
+.cal-head h2{flex:1;margin:0;font:800 20px/1.2 var(--round)}
+.cal-head h2 span{color:var(--blue)}
+.icon-btn{border:0;background:var(--raised);width:34px;height:34px;border-radius:50%;display:grid;place-items:center;color:var(--text);font:700 18px/1 var(--round)}
+.icon-btn:hover{filter:brightness(.96)}
+.today-btn{border:0;background:var(--raised);border-radius:999px;padding:8px 12px;font:700 13px/1 var(--round);color:var(--text)}
+.weekdays,.grid{display:grid;grid-template-columns:repeat(7,1fr)}
+.weekdays div{text-align:center;padding:4px 0 6px}
+.cell{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 0 7px;border-radius:12px;cursor:pointer;min-height:58px}
+.cell:hover{background:var(--raised)}
+.cell:focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.num{position:relative;display:grid;place-items:center;width:38px;height:30px;font:600 17px/1 var(--round);font-variant-numeric:tabular-nums;z-index:0}
+.num::before,.num::after{content:"";position:absolute;z-index:-1;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+.num::before{inset:0}
+.num::after{inset:2px 2.5px;clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)}
+.cell{--cellbg:var(--surface)}
+.cell:hover{--cellbg:var(--raised)}
+.cell.today .num::before{background:var(--slash)}
+.cell.today .num::after{background:var(--cellbg)}
+.cell.selected .num{color:#0A0C10;font-weight:800}
+.cell.selected .num::before{background:var(--slash)}
+.cell.selected .num::after{display:none}
+.cell.off .num{color:var(--faint)}
+.cell.off.selected .num{color:#0A0C10}
+.cell.blank{visibility:hidden;pointer-events:none}
+.marks{display:flex;gap:3px;height:6px;align-items:center}
+.mark{width:6px;height:6px;border-radius:50%;background:var(--faint)}
+.mark.bad{background:var(--bad)}.mark.fix{background:var(--blue)}.mark.evm{background:var(--faint);opacity:.8}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin:10px 6px 0;font-size:12px;color:var(--muted)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.feedstate{margin:10px 6px 0;font-size:13px;color:var(--muted)}
+.feedstate.bad{color:var(--bad)}
+
+.day{padding:18px 20px 20px}
+.day-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.day-head h2{margin:0;font:800 24px/1.15 var(--round)}
+.chip{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:5px 10px;border-radius:999px;font:700 12px/1 var(--round);background:var(--raised);color:var(--muted)}
+.chip.bad{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.chip.fix{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue)}
+.chip.good{background:color-mix(in srgb,var(--good) 14%,transparent);color:var(--good)}
+.why{margin:10px 0 0;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--bad) 9%,transparent);font-size:14px}
+.section{margin-top:22px}
+.section > h3{margin:0 0 10px;font:800 16px/1.2 var(--round);display:flex;align-items:center;gap:8px}
+.section > h3 .eyebrow{font-size:10px}
+.seg{display:inline-flex;padding:3px;border-radius:999px;background:var(--raised);gap:2px;flex-wrap:wrap}
+.seg button{border:0;background:transparent;padding:7px 13px;border-radius:999px;font:700 13px/1 var(--round);color:var(--muted)}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg.blue button.on{background:var(--blue);color:#fff}
+.posting{margin-top:10px;padding:12px 14px;border-radius:12px;background:var(--raised)}
+.posting b{font-family:var(--round)}
+.posting details{margin-top:6px}
+.posting summary{cursor:pointer;color:var(--blue);font-size:13px;font-weight:600}
+.posting pre{white-space:pre-wrap;word-break:break-word;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin:8px 0 0;color:var(--muted);max-height:320px;overflow:auto}
+.hint{font-size:13px;color:var(--muted);margin:8px 0 0}
+.hint.bad{color:var(--bad);font-weight:600}
+.hint.ok{color:var(--good)}
+.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0 10px}
+select,input[type=text],input[type=time],textarea{background:var(--raised);border:1px solid transparent;border-radius:10px;padding:8px 10px;min-width:0}
+select:focus,input:focus,textarea:focus{outline:none;border-color:var(--blue);background:var(--surface)}
+.rows{display:flex;flex-direction:column;gap:6px}
+.prow{display:grid;grid-template-columns:6px minmax(0,1fr) 132px 132px 34px;gap:8px;align-items:center}
+.prow .bar{align-self:stretch;border-radius:3px;background:var(--faint)}
+.prow.cls .bar{background:var(--blue)}.prow.brk .bar{background:var(--faint)}.prow.lun .bar{background:var(--good)}
+.prow input{width:100%}
+.del{border:0;background:transparent;color:var(--faint);font:700 20px/1 var(--round);width:34px;height:34px;border-radius:50%}
+.del:hover{color:var(--bad);background:var(--raised)}
+.add{border:0;background:transparent;color:var(--blue);font:700 14px/1 var(--round);padding:10px 4px;text-align:left}
+@media (max-width:560px){.prow{grid-template-columns:5px minmax(0,1fr) 112px 112px 28px;gap:5px}.prow input[type=time]{padding:8px 6px}}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;margin:8px 0}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;background:var(--raised);margin:12px 0 4px;cursor:pointer}
+.toggle b{display:block;font:800 15px/1.2 var(--round)}
+.toggle span span{display:block;font-size:13px;color:var(--muted);margin-top:2px}
+.switch{appearance:none;-webkit-appearance:none;width:48px;height:28px;border-radius:999px;background:var(--faint);position:relative;cursor:pointer;flex:none;margin:0;padding:0;border:0;transition:background .15s}
+.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .15s}
+.switch:checked{background:var(--good)}
+.switch:checked::after{transform:translateX(20px)}
+.switch:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.ev .title{flex:1;min-width:0}
+.ev.hidden .title{text-decoration:line-through;color:var(--faint)}
+.ev .tag{font:700 11px/1 var(--round);color:var(--bad);white-space:nowrap}
+.ev .hide{border:0;background:var(--surface);border-radius:999px;padding:6px 11px;font:700 12px/1 var(--round);color:var(--muted);white-space:nowrap}
+.ev .hide:hover{color:var(--text)}
+.ev .cont{font-size:12px;color:var(--faint);white-space:nowrap}
+.evlist{display:flex;flex-direction:column;gap:6px}
+.ev{display:flex;gap:10px;align-items:baseline;padding:8px 12px;border-radius:10px;background:var(--raised);font-size:14px}
+.ev .t{flex:none;width:92px;color:var(--muted);font-variant-numeric:tabular-nums;font-size:13px}
+.evedit{padding:12px;border-radius:12px;background:var(--raised);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
+.evedit .full{grid-column:1/-1}
+.evedit .line{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.evedit input[type=text],.evedit textarea,.evedit select{background:var(--surface);width:100%}
+.evedit input[type=time]{background:var(--surface)}
+.evedit textarea{min-height:56px;resize:vertical}
+.noteinput{width:100%}
+.savebar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:10px;padding:10px 10px 10px 18px;border-radius:999px;background:var(--surface);box-shadow:0 10px 30px rgba(0,0,0,.25);z-index:10;max-width:calc(100% - 24px)}
+.savebar span{font:700 14px/1.2 var(--round);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.btn{border:0;border-radius:999px;padding:10px 16px;font:700 14px/1 var(--round);background:var(--raised);color:var(--text);white-space:nowrap}
+.btn.primary{background:var(--blue);color:#fff}
+.btn.primary:disabled{opacity:.45;cursor:not-allowed}
+.btn.danger{background:transparent;color:var(--bad);padding-left:0}
+.toast{position:fixed;top:16px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:999px;background:var(--text);color:var(--bg);font:700 14px/1.2 var(--round);z-index:20;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100% - 24px)}
+.toast.bad{background:var(--bad);color:#fff}
+.foot{margin-top:22px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+.empty{padding:14px;border-radius:12px;background:var(--raised);color:var(--muted);font-size:14px}
 </style>
 </head>
 <body>
-<main id="app"><p class="muted">Loading…</p></main>
-<noscript><main><p>This page needs JavaScript. The same data is at <a href="/status.json">/status.json</a>.</p></main></noscript>
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><div class="eyebrow">LHS Life</div><h1><span>Dashboard</span></h1></div>
+    <nav class="links"><a class="pill" href="/league">Lightning League <span class="chev">›</span></a><a class="pill" href="/logout">Sign out</a></nav>
+  </header>
+  <div id="notice"></div>
+  <section class="health" id="health"></section>
+  <div id="drawer"></div>
+  <div class="main">
+    <section class="block cal" id="cal"></section>
+    <section class="block day" id="day"></section>
+  </div>
+</div>
+<div id="savebar"></div>
+<div id="toast"></div>
 <script id="data" type="application/json">__STATUS_DATA__</script>
 <script>
 (function () {
-  "use strict";
+"use strict";
+var data = JSON.parse(document.getElementById("data").textContent);
+var TODAY = data.today;
+var DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+var KIND_NAMES = {
+  calendar_fetch: "Calendar didn't load", live_activity_start: "Live Activity didn't start",
+  registration: "Bell report refused", web_load: "A web tab didn't load", schedule_unreadable: "Schedule couldn't be read"
+};
+var TEMPLATES = {
+  regular: { label: "Regular", type: "Regular", rows: [["Period 0","06:45","07:45"],["Period 1","08:00","08:50"],["Period 2","08:55","09:45"],["Break","09:45","09:55"],["Period 3","10:00","10:50"],["Period 4","10:55","11:45"],["Lunch","11:45","12:15"],["Period 5","12:20","13:10"],["Period 6","13:15","14:05"],["Period 7","14:10","15:00"]] },
+  odd: { label: "Odd Block", type: "Odd Block", rows: [["Period 0","06:45","07:45"],["Period 1","08:00","09:30"],["Break","09:30","09:40"],["Period 3","09:45","11:15"],["Lunch","11:15","11:45"],["Period 5","11:50","13:20"],["Break","13:20","13:25"],["Period 7","13:30","15:00"]] },
+  even: { label: "Even Block", type: "Even Block", rows: [["Period 2","09:10","10:40"],["Advising/Clubs","10:45","11:15"],["Lunch","11:15","11:45"],["Period 4","11:50","13:20"],["Break","13:20","13:25"],["Period 6","13:30","15:00"]] }
+};
 
-  // Everything on this page comes from the Worker as JSON: inline for the
-  // first view, then from /status.json when the day changes. Text from phones
-  // (problem reports) is only ever set with textContent, never as HTML.
-  var data = JSON.parse(document.getElementById("data").textContent);
-  var state = { schedule: "all", issueDay: null, issueKind: "all" };
+var state = {
+  byDay: {}, feedLoaded: false, feedError: null,
+  month: TODAY.slice(0, 7), selected: TODAY,
+  draft: null, draftDay: null, guessNote: null,
+  drawer: null
+};
 
-  var STATUS = {
-    sent:     "Sent",
-    missed:   "Missed",
-    late:     "Reported after it rang",
-    upcoming: "Coming up",
-    outside:  "Outside 6 AM–5 PM (never sent)"
-  };
-  var KINDS = {
-    calendar_fetch: "Calendar",
-    schedule_image: "Schedule picture",
-    live_activity_start: "Live Activity",
-    registration: "Server",
-    web_load: "School website",
-    over_capacity: "Server full (old versions)",
-    schedule_unreadable: "Schedule unreadable"
-  };
-  var SCHOOL_CALENDAR = "https://www.lasalleyakima.org/events";
-  var PALETTE = ["var(--accent)", "var(--gold)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--warn)"];   // brand first
+// ── Small helpers ───────────────────────────────────────────────────────────
+function el(tag, props, kids) {
+  var n = document.createElement(tag);
+  props = props || {};
+  Object.keys(props).forEach(function (k) {
+    var v = props[k];
+    if (v === undefined || v === null || v === false) return;
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else if (k === "on") Object.keys(v).forEach(function (e) { n.addEventListener(e, v[e]); });
+    else if (k === "value") n.value = v;
+    else if (k === "checked") n.checked = true;
+    else if (k === "disabled") n.disabled = true;
+    else n.setAttribute(k, v === true ? "" : v);
+  });
+  (kids || []).forEach(function (c) {
+    if (c === null || c === undefined || c === false) return;
+    n.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+  });
+  return n;
+}
+function clear(n) { while (n.firstChild) n.removeChild(n.firstChild); return n; }
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+function parts(day) { return [Number(day.slice(0, 4)), Number(day.slice(5, 7)), Number(day.slice(8, 10))]; }
+function utc(day) { var p = parts(day); return new Date(Date.UTC(p[0], p[1] - 1, p[2])); }
+function iso(d) { return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()); }
+function addDays(day, n) { var d = utc(day); d.setUTCDate(d.getUTCDate() + n); return iso(d); }
+function weekday(day) { return utc(day).getUTCDay(); }
+function longDay(day) { var p = parts(day); return DAYS[weekday(day)] + ", " + MONTHS[p[1] - 1] + " " + p[2]; }
+function shortDay(day) { var p = parts(day); return DAYS[weekday(day)].slice(0, 3) + ", " + MONTHS[p[1] - 1].slice(0, 3) + " " + p[2]; }
+function minutes(t) { var m = /^(\d{2}):(\d{2})$/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+function hhmm(min) { return pad(Math.floor(min / 60)) + ":" + pad(min % 60); }
+function clock(t) {
+  var m = minutes(t); if (m === null) return t || "";
+  var h = Math.floor(m / 60), mm = m % 60, ap = h >= 12 ? "PM" : "AM";
+  return ((h + 11) % 12 + 1) + ":" + pad(mm) + " " + ap;
+}
+function when(isoText) {
+  if (!isoText) return "";
+  return new Date(isoText).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function copy(x) { return x === undefined ? undefined : JSON.parse(JSON.stringify(x)); }
 
-  // ── Small helpers ─────────────────────────────────────────────────────────
+function toast(text, bad) {
+  var t = clear(document.getElementById("toast"));
+  var node = el("div", { class: "toast" + (bad ? " bad" : ""), role: "status", text: text });
+  t.appendChild(node);
+  setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, bad ? 6000 : 3200);
+}
 
-  function el(tag, attrs, kids) {
-    var n = document.createElement(tag);
-    if (attrs) Object.keys(attrs).forEach(function (k) {
-      var v = attrs[k];
-      if (v === null || v === undefined || v === false) return;
-      if (k === "class") n.className = v;
-      else if (k === "text") n.textContent = v;
-      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), v);
-      else n.setAttribute(k, v === true ? "" : String(v));
-    });
-    (kids || []).forEach(function (c) {
-      if (c === null || c === undefined || c === false) return;
-      n.appendChild(typeof c === "object" ? c : document.createTextNode(String(c)));
-    });
-    return n;
+// ── What the server knows ───────────────────────────────────────────────────
+function fixes() { return (data.overrides && data.overrides.days) || {}; }
+function fixedBells(day) { var f = fixes()[day]; return !!f && f.bells !== "posted"; }
+/** Days devices still report as unreadable, today on, that no fix covers. */
+function unreadable() {
+  var out = {};
+  ((data.issues && data.issues.scheduleWarnings) || []).forEach(function (w) { out[w.day] = w; });
+  return out;
+}
+function openUnreadable() {
+  var u = unreadable();
+  return Object.keys(u).filter(function (d) { return !fixedBells(d); }).sort();
+}
+function otherReports() {
+  return ((data.issues && data.issues.groups) || []).filter(function (g) { return g.kind !== "schedule_unreadable"; });
+}
+
+// ── The La Salle calendar (iCal) ────────────────────────────────────────────
+function unescapeICS(v) {
+  return v.replace(/\\n/gi, "\n").replace(/\\,/g, ",").replace(/\\;/g, ";").replace(/\\\\/g, "\\");
+}
+var PT = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false });
+function icsWhen(field) {
+  if (!field) return null;
+  var v = field.value.trim();
+  var m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?$/.exec(v);
+  if (!m) return null;
+  if (!m[4]) return { day: m[1] + "-" + m[2] + "-" + m[3], time: null };
+  if (m[7] === "Z") {
+    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]));
+    var p = {}; PT.formatToParts(d).forEach(function (x) { p[x.type] = x.value; });
+    return { day: p.year + "-" + p.month + "-" + p.day, time: pad(Number(p.hour) % 24) + ":" + p.minute };
   }
-  function clock(min) {
-    if (min === null || min === undefined) return "—";
-    var h = Math.floor(min / 60), m = min % 60;
-    return (h % 12 || 12) + ":" + (m < 10 ? "0" : "") + m + (h >= 12 ? " PM" : " AM");
+  return { day: m[1] + "-" + m[2] + "-" + m[3], time: m[4] + ":" + m[5] };
+}
+function parseICS(text) {
+  var lines = text.replace(/\r?\n[ \t]/g, "").split(/\r?\n/);
+  var out = [], cur = null;
+  for (var i = 0; i < lines.length; i++) {
+    var line = lines[i];
+    if (line === "BEGIN:VEVENT") { cur = {}; continue; }
+    if (line === "END:VEVENT") { if (cur) out.push(cur); cur = null; continue; }
+    if (!cur) continue;
+    var c = line.indexOf(":"); if (c < 0) continue;
+    var head = line.slice(0, c), name = head.split(";")[0].toUpperCase();
+    cur[name] = { value: line.slice(c + 1), params: head };
   }
-  function shortClock(min) { return clock(min).replace(":00", "").replace(" AM", " am").replace(" PM", " pm"); }
-  function hhmm(text) { return text.replace(/\b(\d{2}):(\d{2})\b/g, function (_, h, m) { return clock(Number(h) * 60 + Number(m)); }); }
-  var PT_TIME = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit", second: "2-digit" });
-  var PT_WHEN = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", weekday: "short", hour: "numeric", minute: "2-digit" });
-  var PT_PARTS = new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-  var DAY = new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
-  function timeOf(iso) { return iso ? PT_TIME.format(new Date(iso)) : "—"; }
-  function whenOf(iso) { return iso ? PT_WHEN.format(new Date(iso)) : "—"; }
-  function minutesOf(iso) {
-    var p = PT_PARTS.formatToParts(new Date(iso));
-    var get = function (t) { return Number(p.filter(function (x) { return x.type === t; })[0].value); };
-    return (get("hour") % 24) * 60 + get("minute");
-  }
-  function isoDate(iso) { var p = iso.split("-").map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2], 12)); }
-  function dayName(iso) { return DAY.format(isoDate(iso)); }
-  function shortDay(iso) { var d = isoDate(iso); return ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getUTCDay()] + " " + d.getUTCDate(); }
-  function addDays(iso, n) { var d = isoDate(iso); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
-  function kindName(k) { return KINDS[k] || k; }
-  function plural(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
-  function median(list) { var s = list.slice().sort(function (a, b) { return a - b; }); return s.length ? s[Math.floor((s.length - 1) / 2)] : null; }
-  function letter(i) { return String.fromCharCode(65 + (i % 26)); }
-
-  function card(title, desc, right, body) {
-    return el("section", { class: "card" }, [
-      el("div", { class: "cardhead" }, [
-        el("div", null, [el("h2", { text: title }), desc ? el("p", { class: "desc", text: desc }) : null]),
-        right
-      ])
-    ].concat(body));
-  }
-  function select(label, options, value, onchange) {
-    return el("select", { "aria-label": label, onchange: function () { onchange(this.value); } },
-      options.map(function (o) { return el("option", { value: o[0], selected: o[0] === value, text: o[1] }); }));
-  }
-  // ── Charts ──────────────────────────────────────────────────────────────
-  // Drawn with plain elements and CSS: no chart library, nothing loaded from
-  // anywhere but this Worker. Colors are CSS variables, so light and dark
-  // mode just work. Hover (or long-press) a bar for its details.
-
-  // One time axis for the bell timeline and the deliveries chart, so a bell
-  // sits at the same spot in both.
-  function timeScale(minutes) {
-    var first = Math.min.apply(null, minutes), last = Math.max.apply(null, minutes);
-    var lo = Math.floor((first - 20) / 60) * 60, hi = Math.ceil((last + 20) / 60) * 60;   // the school day, padded to the hour
-    var pct = function (m) { return ((m - lo) / (hi - lo) * 100).toFixed(2) + "%"; };
-    return {
-      lo: lo, hi: hi, pct: pct,
-      axis: function () {
-        var a = el("div", { class: "axis" });
-        for (var m = lo; m <= hi; m += 60) a.appendChild(el("span", { class: (m / 60) % 2 ? "odd" : null, style: "left:" + pct(m), text: shortClock(m) }));
-        return a;
-      }
+  return out.map(function (raw) {
+    var s = icsWhen(raw.DTSTART), e = icsWhen(raw.DTEND);
+    if (!s) return null;
+    var allDay = !s.time;
+    var title = unescapeICS((raw.SUMMARY || { value: "" }).value).trim();
+    var category = unescapeICS((raw.CATEGORIES || { value: "" }).value).trim();
+    var ev = {
+      title: title, day: s.day, allDay: allDay, start: s.time, end: e && e.time,
+      lastDay: allDay && e ? addDays(e.day, -1) : s.day,
+      category: category,
+      location: unescapeICS((raw.LOCATION || { value: "" }).value).trim(),
+      desc: unescapeICS((raw.DESCRIPTION || { value: "" }).value),
+      html: raw["X-ALT-DESC"] ? unescapeICS(raw["X-ALT-DESC"].value) : "",
+      uid: (raw.UID || { value: "" }).value.trim()
     };
-  }
-  // A plot area with about four labelled gridlines, topped at a round number.
-  function plot(max, height, title) {
-    var steps = [1, 2, 5, 10, 15, 20, 30, 60, 120, 300, 600, 1200], step = steps[steps.length - 1];
-    for (var i = 0; i < steps.length; i++) if (max / steps[i] <= 4) { step = steps[i]; break; }
-    var top = Math.max(step, Math.ceil(max / step) * step);
-    var area = el("div", { class: "plot", style: "height:" + height + "px" });
-    for (var v = step; v <= top; v += step) area.appendChild(el("div", { class: "gridline", style: "bottom:" + (v / top * 100).toFixed(2) + "%" }, [el("span", { text: String(v) })]));
-    return { area: area, top: top, title: el("div", { class: "ytitle", text: title }) };
-  }
-  function legendOf(items) {
-    return el("div", { class: "legend" }, items.map(function (it) { return el("span", null, [el("i", { style: "background:" + it.color }), it.name]); }));
-  }
+    ev.isPosting = category.toLowerCase() === "schedules" || /schedule|final exam/i.test(title);
+    ev.isHoliday = category.toLowerCase() === "schedules" && /holiday|no school|break/i.test(title);
+    return ev;
+  }).filter(Boolean);
+}
+function indexEvents(events) {
+  var by = {};
+  events.forEach(function (ev) {
+    var d = ev.day, n = 0;
+    while (d <= ev.lastDay && n < 31) { (by[d] = by[d] || []).push(ev); d = addDays(d, 1); n++; }
+  });
+  Object.keys(by).forEach(function (d) {
+    by[d].sort(function (a, b) { return (a.allDay ? "" : a.start || "").localeCompare(b.allDay ? "" : b.start || ""); });
+  });
+  return by;
+}
+function eventsOn(day) { return state.byDay[day] || []; }
+function isHoliday(day) { return eventsOn(day).some(function (e) { return e.isHoliday; }); }
 
-  function table(head, rows) {
-    return el("div", { class: "tablewrap" }, [el("table", null, [
-      el("thead", null, [el("tr", null, head.map(function (h) { return el("th", { text: h }); }))]),
-      el("tbody", null, rows.map(function (r) {
-        return el("tr", null, r.map(function (c) {
-          return c && typeof c === "object" && !c.nodeType ? el("td", { class: c.cls, title: c.title, text: c.text }) : el("td", null, [c]);
-        }));
-      }))
-    ])]);
-  }
-
-  // ── Sections ──────────────────────────────────────────────────────────────
-
-  function header() {
-    var days = data.days.indexOf(data.day) === -1 ? data.days.concat([data.day]) : data.days;
-    var options = days.map(function (d) { return [d, (d === data.today ? "Today · " : "") + dayName(d)]; });
-    return el("header", { class: "top" }, [
-      el("div", null, [
-        el("h1", { text: "LHS Life APNS Support" }),
-        el("div", { class: "sub", text: "Live Activity bells and problem reports · all times Pacific" })
-      ]),
-      el("div", { class: "controls" }, [
-        select("Day", options, data.day, load),
-        el("button", { id: "refresh", class: "primary", onclick: function () { load(data.day); }, text: "Refresh" })
-      ])
-    ]);
-  }
-
-  function banner() {
-    var h = data.health || "";
-    var detail = hhmm(h.replace(/^broadcast:\s*/, ""));
-    var kind = "warn", title = "Can't tell whether bells are going out";
-    var m;
-    if (/^broadcast: ok/.test(h)) {
-      kind = "ok"; title = "Bells are going out";
-      if ((m = /last (\S+ [AP]M)( \(day ended\))?/.exec(detail))) detail = m[2] ? "The last bell, " + m[1] + ", went out and ended the day." : "The latest bell, " + m[1] + ", went out.";
-      else if ((m = /first bell (\S+ [AP]M)/.exec(detail))) detail = "Waiting for the first bell at " + m[1] + ".";
-      else if (/nothing to judge/.test(detail)) detail = "Today's bells were all reported after they rang, so none could have been sent. Nothing has failed.";
+// ── Reading times out of a posting, as a starting point ─────────────────────
+// A best guess to fill the editor, never used on its own: the person fixing
+// the day checks every row. The app's own reading is separate (and stricter).
+function guessTime(text, hint) {
+  var m = /^\s*(\d{1,2}):(\d{2})\s*([ap])?\.?\s*m?\.?\s*$/i.exec(text || "");
+  if (!m) return null;
+  var h = Number(m[1]), mm = Number(m[2]);
+  if (m[3]) { var pm = m[3].toLowerCase() === "p"; if (pm && h < 12) h += 12; if (!pm && h === 12) h = 0; }
+  else if (h < 6) h += 12;
+  if (h > 23 || mm > 59) return null;
+  return hhmm(h * 60 + mm);
+}
+function guessRange(text) {
+  var m = /^\s*(\d{1,2}:\d{2}\s*(?:[ap]\.?m\.?)?)\s*(?:-|–|—|to)\s*(\d{1,2}:\d{2}\s*(?:[ap]\.?m\.?)?)\s*$/i.exec(text || "");
+  if (!m) return null;
+  var a = guessTime(m[1]), b = guessTime(m[2]);
+  return a && b ? [a, b] : null;
+}
+function niceName(raw) {
+  var t = raw.replace(/\s+/g, " ").trim();
+  if (/^\d{1,2}$/.test(t)) return "Period " + t;
+  var low = t.toLowerCase();
+  if (low === "break" || low === "lunch" || low === "passing") return low[0].toUpperCase() + low.slice(1);
+  return t;
+}
+function isNoise(name) { return /warning bell|dismissal|senior present/i.test(name) || !name.trim(); }
+function guessFromTable(html, day) {
+  var doc = new DOMParser().parseFromString(html, "text/html");
+  var rows = [].map.call(doc.querySelectorAll("tr"), function (tr) {
+    return [].map.call(tr.querySelectorAll("td,th"), function (c) { return c.textContent.replace(/\s+/g, " ").trim(); });
+  });
+  if (rows.length < 3) return null;
+  var col = -1;
+  rows[0].forEach(function (cell, i) { if (col < 0 && headerDay(cell, day) === day) col = i; });
+  if (col < 0) return null;
+  var out = [];
+  rows.slice(1).forEach(function (row) {
+    var name = row[col] || "";
+    if (isNoise(name)) return;
+    for (var i = Math.min(col, row.length) - 1; i >= 0; i--) {
+      var r = guessRange(row[i]);
+      if (r) { out.push({ name: niceName(name), start: r[0], end: r[1] }); return; }
     }
-    else if (/FAILED/.test(h)) { kind = "bad"; title = "A bell didn't go out"; detail = detail.replace(/^FAILED, /, ""); }
-    else if (/idle/.test(h)) {
-      kind = "idle"; title = "Nothing to send right now";
-      if (/weekend/.test(h)) detail = "It's the weekend.";
-      else if (/no bells/.test(h)) detail = "No phone has reported today's bells yet.";
+  });
+  return out;
+}
+/** The day a header like "Thurs., Dec. 18" names near the given day, trusting its weekday over its date. */
+function headerDay(cell, near) {
+  var m = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s*(\d{1,2})\b/i.exec(cell);
+  if (!m) return null;
+  var month = ["jan","feb","mar","apr","may","jun","jul","aug","sep","oct","nov","dec"].indexOf(m[1].toLowerCase()) + 1;
+  var y = Number(near.slice(0, 4)), best = null;
+  [y - 1, y, y + 1].forEach(function (yy) {
+    var d = yy + "-" + pad(month) + "-" + pad(Number(m[2]));
+    var gap = Math.abs(utc(d) - utc(near));
+    if (!best || gap < best.gap) best = { d: d, gap: gap };
+  });
+  var day = best.d;
+  var w = /\b(sun|mon|tue|wed|thu|fri|sat)[a-z]*\b/i.exec(cell);
+  if (w) {
+    var stated = ["sun","mon","tue","wed","thu","fri","sat"].indexOf(w[1].toLowerCase());
+    var shift = (stated - weekday(day) + 7) % 7; if (shift > 3) shift -= 7;
+    day = addDays(day, shift);
+  }
+  return day;
+}
+function guessFromText(text) {
+  var lines = (text || "").split("\n").map(function (l) { return l.trim(); }).filter(function (l) { return l && l !== "rn"; });
+  var out = [];
+  var header = -1;
+  for (var h = 0; h < lines.length; h++) if (lines[h].toLowerCase() === "period") { header = h; break; }
+  if (header >= 0) {
+    var i = header + 1;
+    while (i < lines.length && /^(begin|end|total|min|minutes)$/i.test(lines[i])) i++;
+    while (i + 2 < lines.length) {
+      var a = guessTime(lines[i + 1]), b = guessTime(lines[i + 2]);
+      if (a && b && !guessTime(lines[i])) {
+        out.push({ name: niceName(lines[i]), start: a, end: b });
+        i += 3;
+        if (i < lines.length && /^\d{1,3}$/.test(lines[i]) && !(i + 1 < lines.length && guessTime(lines[i + 1]))) i++;
+      } else i++;
     }
-    if (data.day !== data.today) detail += " (That's today. Below is " + dayName(data.day) + ".)";
-    return el("div", { class: "banner " + kind, role: "status" }, [
-      el("div", null, [el("b", { text: title }), el("span", { class: "muted", text: detail.charAt(0).toUpperCase() + detail.slice(1) })])
-    ]);
+    if (out.length) return out;
   }
-
-  // School days the app can't read the bell schedule for, today onward. Led
-  // with because each one is a day students see "couldn't read" instead of
-  // their classes — fixable at the source, in the La Salle calendar.
-  function scheduleWarnings() {
-    var list = (data.issues && data.issues.scheduleWarnings) || [];
-    if (!list.length) return null;
-    var today = list[0].day === data.today;
-    var title = today ? "Today's bell schedule can't be read"
-      : (list.length === 1 ? "A bell schedule can't be read" : list.length + " bell schedules can't be read");
-    return el("div", { class: "banner bad", role: "alert" }, [
-      el("div", { style: "min-width:0" }, [
-        el("b", { text: title }),
-        el("span", { class: "muted", text: "Students see \u201ccouldn\u2019t read\u201d and a link to the La Salle calendar on these days, and no Live Activity. Fix the posting and the warning clears." }),
-        el("ul", { class: "warnlist" }, list.map(function (w) {
-          return el("li", null, [el("b", { text: dayName(w.day) + (w.day === data.today ? " (today)" : "") }), " \u2014 " + (w.detail || "")]);
-        })),
-        el("a", { href: SCHOOL_CALENDAR, target: "_blank", rel: "noopener", text: "Open the La Salle calendar" })
-      ])
-    ]);
+  var range = /(\d{1,2}:\d{2}\s*(?:[ap]\.?m\.?)?)\s*(?:-|–|—|to)\s*(\d{1,2}:\d{2}\s*(?:[ap]\.?m\.?)?)/i;
+  lines.forEach(function (line) {
+    var m = range.exec(line); if (!m) return;
+    var a = guessTime(m[1]), b = guessTime(m[2]);
+    var name = line.replace(m[0], "").replace(/[.·•|:–—-]{2,}/g, " ").replace(/^[\s.:–—-]+|[\s.:–—-]+$/g, "");
+    if (a && b && name && !isNoise(name)) out.push({ name: niceName(name), start: a, end: b });
+  });
+  return out;
+}
+function guessPeriods(day) {
+  var posts = eventsOn(day).filter(function (e) { return e.isPosting && !e.isHoliday; });
+  for (var i = 0; i < posts.length; i++) {
+    var p = posts[i], rows = null;
+    if (p.html && /<table/i.test(p.html)) rows = guessFromTable(p.html, day);
+    if (!rows || !rows.length) rows = guessFromText(p.desc);
+    if (rows && rows.length) return { rows: rows, from: p.title };
   }
+  return null;
+}
+function guessType(day) {
+  var t = eventsOn(day).filter(function (e) { return e.isPosting; }).map(function (e) { return e.title; }).join(" ").toLowerCase();
+  var lit = /liturgy|mass/.test(t);
+  if (/final/.test(t)) return "Finals";
+  if (/senior presentation/.test(t)) return "Senior Presentation";
+  if (/late start/.test(t)) return "Late Start";
+  if (/early release/.test(t)) return lit ? "Early Release Liturgy" : "Early Release";
+  if (/odd block/.test(t)) return lit ? "Odd Block Liturgy" : "Odd Block";
+  if (/even block/.test(t)) return lit ? "Even Block Liturgy" : "Even Block";
+  if (/assembly|rally/.test(t)) return "Assembly";
+  if (/extended lunch/.test(t)) return "Extended Lunch";
+  if (/special/.test(t)) return "Special";
+  if (/regular/.test(t)) return lit ? "Regular Liturgy" : "Regular";
+  return "Custom";
+}
 
-  // Until DASHBOARD_PASSWORD is set, the app's secret opens this page.
-  function passwordNotice() {
-    if (data.separatePassword !== false) return null;
-    return el("div", { class: "banner warn", role: "note" }, [
-      el("div", null, [
-        el("b", { text: "This page uses the app's password" }),
-        el("span", { class: "muted", text: "Add a variable named DASHBOARD_PASSWORD in Cloudflare (this Worker → Settings → Variables and Secrets) to give the dashboard its own password. Phones aren't affected, and you can change it any time." })
-      ])
-    ]);
+// ── Checks (the server's, which are the app's) ──────────────────────────────
+function classNumber(name) { var m = /^period (\d{1,2})( final)?$/i.exec((name || "").trim()); return m ? Number(m[1]) : null; }
+function periodsProblem(periods) {
+  if (!periods.length) return "Add at least one period.";
+  var seen = {}, prev = null;
+  for (var i = 0; i < periods.length; i++) {
+    var p = periods[i], name = (p.name || "").trim();
+    if (!name) return "Every period needs a name.";
+    var s = minutes(p.start), e = minutes(p.end);
+    if (s === null || e === null) return name + " needs a start and an end time.";
+    if (e <= s) return name + " ends before it starts.";
+    if (s < 300 || e > 1080) return name + " is outside the school day (5 AM to 6 PM).";
+    var n = classNumber(name), low = name.toLowerCase();
+    var limit = n !== null ? 180 : (low === "lunch" || low === "break" || low === "passing") ? 75 : null;
+    if (limit !== null && e - s > limit) return name + " runs " + (e - s) + " minutes, more than " + limit + ".";
+    if (n !== null) { if (seen[n]) return "Period " + n + " is listed twice."; seen[n] = true; }
+    if (prev && s < prev.end) return name + " starts before " + prev.name + " ends.";
+    prev = { name: name, end: e };
   }
-
-  function kpis() {
-    var b = data.broadcast, bells = b.bells || [];
-    var inHours = bells.filter(function (x) { return x.status !== "outside"; });
-    var sent = bells.filter(function (x) { return x.status === "sent"; }).length;
-    var missed = bells.filter(function (x) { return x.status === "missed"; }).length;
-    var last = b.lastResult && b.lastResult.production;
-    var delays = (b.sends || []).filter(function (s) { return s.production && s.production.status === 200; }).map(function (s) { return s.delaySeconds; });
-    var typical = median(delays);
-    var item = function (label, value, hint, bad) {
-      return el("div", { class: "kpi" }, [
-        el("div", { class: "label", text: label }),
-        el("div", { class: "value" + (bad ? " bad" : ""), text: value }),
-        el("div", { class: "hint", text: hint })
-      ]);
-    };
-    return el("div", { class: "kpis" }, [
-      item("Bells sent", inHours.length ? sent + " of " + inHours.length : "—", missed ? plural(missed, "missed") : "none missed", missed > 0),
-      item("Schedules", String(b.schedulesReported || 0), "different bell schedules"),
-      item("Last send", last ? clock(last.bell) : "—", last ? (last.kind === "end" ? "end of day · " : "") + last.text : "nothing sent yet", last && last.status !== 200),
-      item("Typical delay", typical === null ? "—" : typical + " s", "after the bell"),
-      item("Problems today", String(data.issues.devicesReportingToday || 0), plural(data.issues.groupsToday || 0, "kind", "kinds") + " reported", (data.issues.devicesReportingToday || 0) > 0)
-    ]);
+  return null;
+}
+function sorted(periods) {
+  return periods.slice().sort(function (a, b) { return (minutes(a.start) || 0) - (minutes(b.start) || 0); });
+}
+function draftProblem(d) {
+  if (!d.fixing) return null;
+  if (d.bells === "fixed") {
+    if (!d.schedules.all) return "Add the bells.";
+    var pr = periodsProblem(sorted(d.schedules.all.periods));
+    if (pr) return pr;
   }
-
-  function bellsCard() {
-    var b = data.broadcast, bells = b.bells || [];
-    var desc = "Each tick is a bell. Phones report their bells when their Live Activity starts; the Worker sends one push per bell to everyone.";
-    if (!bells.length) {
-      return card("Bells", desc, null, [el("p", { class: "empty", text: "No phone has reported its bells for " + (data.day === data.today ? "today" : dayName(data.day)) + " yet. They usually do within the hour before first bell." })]);
+  for (var j = 0; j < d.events.length; j++) {
+    var e = d.events[j];
+    if (!e.title.trim()) return "Every event needs a title.";
+    if (!e.allDay) {
+      var a = minutes(e.start), b = minutes(e.end);
+      if (a === null || b === null) return "“" + e.title + "” needs times, or All day.";
+      if (b <= a) return "“" + e.title + "” ends before it starts.";
     }
-    var status = {};
-    bells.forEach(function (x) { status[x.minute] = x.status; });
-
-    var schedules = (b.schedules || []).slice().sort(function (p, q) { return (p.bells[0] - q.bells[0]) || (q.bells.length - p.bells.length); });
-    schedules.forEach(function (s, i) { s.name = "Schedule " + letter(i); });
-    if (!schedules.length) schedules = [{ id: "all-bells", name: "All bells", bells: bells.map(function (x) { return x.minute; }) }];
-    if (state.schedule !== "all" && !schedules.some(function (s) { return s.id === state.schedule; })) state.schedule = "all";
-
-    var scale = timeScale(bells.map(function (x) { return x.minute; }));
-    var lo = scale.lo, hi = scale.hi, pct = scale.pct;
-    var nowMin = data.day === data.today ? minutesOf(data.generatedAt) : null;
-
-    var track = function (list) {
-      var t = el("div", { class: "track" });
-      list.forEach(function (m) {
-        t.appendChild(el("div", { class: "tick s-" + status[m], style: "left:" + pct(m), title: clock(m) + " · " + STATUS[status[m]] }));
-      });
-      if (nowMin !== null && nowMin >= lo && nowMin <= hi) t.appendChild(el("div", { class: "nowline", style: "left:" + pct(nowMin), title: "Now · " + clock(nowMin) }));
-      return t;
-    };
-    var row = function (name, sub, list) {
-      return el("div", { class: "row" }, [el("div", { class: "name", title: name }, [name, el("small", { text: sub })]), track(list)]);
-    };
-
-    var shown = state.schedule === "all" ? schedules : schedules.filter(function (s) { return s.id === state.schedule; });
-    var rows = [];
-    if (schedules.length > 1 && state.schedule === "all") rows.push(row("Every bell", plural(bells.length, "bell"), bells.map(function (x) { return x.minute; })));
-    shown.forEach(function (s) { rows.push(row(s.name, clock(s.bells[0]) + "–" + clock(s.bells[s.bells.length - 1]), s.bells)); });
-
-    rows.push(el("div", { class: "row" }, [el("div"), scale.axis()]));
-
-    // Exact times for one schedule; with several, the dropdown picks which.
-    var chips = shown.length === 1
-      ? el("div", { class: "chips" }, shown[0].bells.map(function (m) {
-          return el("span", { class: "chip", title: STATUS[status[m]] }, [el("i", { class: "s-" + status[m] }), clock(m)]);
-        }))
-      : el("p", { class: "muted", style: "font-size:13px;margin:10px 0 0", text: "Pick a schedule above to list its times." });
-    var used = Object.keys(STATUS).filter(function (k) { return bells.some(function (x) { return x.status === k; }); });
-    var legend = el("div", { class: "legend" }, used.map(function (k) { return el("span", null, [el("i", { class: "s-" + k }), STATUS[k]]); }));
-    if (nowMin !== null) legend.appendChild(el("span", null, [el("i", { style: "background:var(--gold);width:3px" }), "Now"]));
-
-    var options = [["all", "All schedules"]].concat(schedules.map(function (s) {
-      return [s.id, s.name + " · " + plural(s.bells.length, "bell") + " · " + clock(s.bells[0]) + "–" + clock(s.bells[s.bells.length - 1])];
-    }));
-    var picker = schedules.length > 1 || schedules[0].id !== "all-bells"
-      ? el("div", { class: "filters" }, [select("Schedule", options, state.schedule, function (v) { state.schedule = v; render(); })])
-      : null;
-
-    return card("Bells", desc, picker, [el("div", { class: "timeline" }, rows), legend, chips]);
   }
+  return null;
+}
 
-  function sendsCard() {
-    var sends = data.broadcast.sends || [];
-    var desc = "One bar per push to Apple, placed at its bell, as tall as the wait before Apple accepted it. The Worker checks once a minute, so up to about 60 seconds is normal. Red means Apple refused it on production, the channel students' phones use; a retry sits just right of the first try.";
-    if (!sends.length) return card("Deliveries", desc, null, [el("p", { class: "empty", text: "Nothing has been sent " + (data.day === data.today ? "yet today." : "on this day.") })]);
-    var good = function (s) { return s.production && s.production.status === 200; };
-    var scale = timeScale(sends.map(function (s) { return s.bell; }).concat((data.broadcast.bells || []).map(function (x) { return x.minute; })));
-    var p = plot(Math.max.apply(null, sends.map(function (s) { return Math.max(0, s.delaySeconds); }).concat([10])), 170, "Seconds after the bell");
-    var tries = {};
-    sends.forEach(function (s) {
-      var key = s.kind + s.bell, nth = tries[key] = (tries[key] || 0) + 1;
-      var delay = Math.max(0, s.delaySeconds);
-      p.area.appendChild(el("div", {
-        class: "tbar",
-        style: "left:" + scale.pct(s.bell + (nth - 1) * 3) + ";height:max(2px," + (delay / p.top * 100).toFixed(2) + "%);background:" + (good(s) ? "var(--ok)" : "var(--bad)"),
-        title: clock(s.bell) + (s.kind === "end" ? " end of day" : "") + (nth > 1 ? " (retry)" : "") + " · " + delay + " s after the bell · production " + (s.production ? s.production.text : "—") + " · sandbox " + (s.sandbox ? s.sandbox.text : "—")
-      }));
-    });
-    var refused = sends.some(function (s) { return !good(s); });
-    var body = [
-      el("div", { class: "chartbox", role: "img", "aria-label": "Seconds after each bell that Apple accepted the push" }, [p.title, p.area, scale.axis()]),
-      legendOf([{ name: "Accepted", color: "var(--ok)" }].concat(refused ? [{ name: "Refused", color: "var(--bad)" }] : [])),
-      el("details", null, [
-        el("summary", { text: "Every send (" + sends.length + ")" }),
-        table(["Bell", "Kind", "Sent at", "Delay", "Production", "Sandbox"], sends.slice().reverse().map(function (s) {
-          return [clock(s.bell), s.kind === "end" ? "End of day" : "Update", timeOf(s.at), s.delaySeconds + " s",
-            { text: s.production ? s.production.text : "—", cls: good(s) ? "ok-text" : "bad-text" },
-            { text: s.sandbox ? s.sandbox.text : "—", cls: s.sandbox && s.sandbox.status === 200 ? "ok-text" : "bad-text" }];
-        }))
-      ])
-    ];
-    return card("Deliveries", desc, null, body);
+// ── Drafts ──────────────────────────────────────────────────────────────────
+// A draft is the day as the editor shows it. "fixing" is the page's own: the
+// From the calendar / Fix here choice. Inside Fix here, bells are "posted"
+// (the calendar's), "fixed" (edited here) or "none" (Classes today off).
+function blankDraft() { return { fixing: false, bells: "posted", schedules: {}, events: [], hidden: [], note: "" }; }
+function draftFor(day) {
+  var saved = fixes()[day];
+  if (!saved) return blankDraft();
+  var d = copy(saved);
+  delete d.updated;
+  d.fixing = true;
+  d.schedules = d.schedules && d.schedules.all ? { all: d.schedules.all } : {};
+  d.events = d.events || [];
+  d.hidden = d.hidden || [];
+  d.note = d.note || "";
+  return d;
+}
+function normalized(d) {
+  if (!d.fixing) return null;
+  var out = { bells: d.bells, events: d.events.map(function (e) {
+    var x = { id: e.id, title: e.title.trim(), allDay: !!e.allDay, location: (e.location || "").trim(), notes: (e.notes || "").trim(), category: e.category };
+    if (!e.allDay) { x.start = e.start; x.end = e.end; }
+    return x;
+  }), hidden: d.hidden.slice(), note: (d.note || "").trim() };
+  if (d.bells === "fixed" && d.schedules.all) {
+    var s = d.schedules.all;
+    out.schedules = { all: { type: s.type, periods: sorted(s.periods).map(function (p) { return { name: p.name.trim(), start: p.start, end: p.end }; }) } };
   }
-
-  function issuesCard() {
-    var iss = data.issues || { groups: [] };
-    var groups = iss.groups || [];
-    var desc = "Phones report a problem the school can fix, at most once a day each. A handful of phones is someone's Wi-Fi; dozens is an outage. Kept for 7 days. Days here are UTC, so a new day starts at 5 PM Pacific.";
-    if (iss.note && !groups.length) return card("Problem reports", desc, null, [el("p", { class: "empty", text: iss.note })]);
-    if (!groups.length) return card("Problem reports", desc, null, [el("p", { class: "empty", text: "No problems reported in the past week." })]);
-
-    var days = [];
-    for (var i = 6; i >= 0; i--) days.push(addDays(iss.today, -i));
-    var kinds = [];
-    groups.forEach(function (g) { if (kinds.indexOf(g.kind) === -1) kinds.push(g.kind); });
-    if (state.issueDay === null) state.issueDay = iss.today;
-    if (state.issueKind !== "all" && kinds.indexOf(state.issueKind) === -1) state.issueKind = "all";
-
-    var dayOptions = [["all", "Past week"]].concat(days.slice().reverse().map(function (d) {
-      var n = groups.filter(function (g) { return g.day === d; }).reduce(function (a, g) { return a + g.deviceCount; }, 0);
-      return [d, (d === iss.today ? "Today · " : "") + dayName(d) + " (" + n + ")"];
-    }));
-    var kindOptions = [["all", "All kinds"]].concat(kinds.map(function (k) { return [k, kindName(k)]; }));
-    var filters = el("div", { class: "filters" }, [
-      select("Day", dayOptions, state.issueDay, function (v) { state.issueDay = v; render(); }),
-      select("Kind", kindOptions, state.issueKind, function (v) { state.issueKind = v; render(); })
-    ]);
-
-    var count = function (d, k) { return groups.filter(function (g) { return g.day === d && g.kind === k; }).reduce(function (n, g) { return n + g.deviceCount; }, 0); };
-    var totals = days.map(function (d) { return kinds.reduce(function (n, k) { return n + count(d, k); }, 0); });
-    var p = plot(Math.max.apply(null, totals.concat([4])), 140, "Phones reporting, per day · tap a day to list it");
-    p.area.appendChild(el("div", { class: "cols" }, days.map(function (d, di) {
-      return el("div", { class: "col" + (d === state.issueDay ? " picked" : ""), title: dayName(d) + ": " + plural(totals[di], "phone"), onclick: function () { state.issueDay = d; render(); } }, [
-        totals[di] ? el("div", { class: "total", text: String(totals[di]) }) : null,
-        el("div", { class: "stack", style: "height:" + (totals[di] / p.top * 100).toFixed(2) + "%" }, kinds.map(function (k, i) {
-          var n = count(d, k);
-          return n ? el("div", { style: "flex:" + n + " 1 0;background:" + PALETTE[i % PALETTE.length], title: kindName(k) + ": " + plural(n, "phone") }) : null;
-        }))
-      ]);
-    })));
-    var weekChart = el("div", null, [
-      el("div", { class: "chartbox", role: "img", "aria-label": "Phones reporting each kind of problem, per day, for the past week" }, [
-        p.title, p.area, el("div", { class: "xlabels" }, days.map(function (d) { return el("span", { text: shortDay(d) }); }))
-      ]),
-      legendOf(kinds.map(function (k, i) { return { name: kindName(k), color: PALETTE[i % PALETTE.length] }; }))
-    ]);
-
-    var shown = groups.filter(function (g) {
-      return (state.issueDay === "all" || g.day === state.issueDay) && (state.issueKind === "all" || g.kind === state.issueKind);
-    });
-    var list = shown.length ? shown.map(function (g) {
-      return el("div", { class: "issue" }, [
-        el("div", { class: "line" }, [
-          el("div", null, [el("span", { class: "badge", text: kindName(g.kind) }), el("span", { text: g.subject || "—" })]),
-          el("span", { class: "count", text: g.kind === "schedule_unreadable" ? "school-wide" : plural(g.deviceCount, "phone") })
-        ]),
-        el("div", { class: "meta", text: dayName(g.day) + " · first " + whenOf(g.firstSeen) + " · last " + whenOf(g.lastSeen) + (g.appVersions.length ? " · app " + g.appVersions.join(", ") : "") }),
-        g.example ? el("div", { class: "example", text: g.example }) : null,
-        el("details", null, [
-          el("summary", { text: "Each report (" + g.reports.length + ")" }),
-          table(["When", "App", "iOS", "Device", "Message"], g.reports.map(function (r) {
-            return [whenOf(r.at), r.appVersion || "—", r.osVersion || "—", { text: (r.deviceId || "").slice(0, 8), title: r.deviceId }, { text: r.detail || "—", cls: "wrap" }];
-          }))
-        ])
-      ]);
-    }) : [el("p", { class: "empty", text: "Nothing reported for this choice." })];
-
-    var body = [weekChart].concat(list);
-    if (iss.truncated) body.push(el("p", { class: "muted", text: "Showing the first 1,000 reports only." }));
-    return card("Problem reports", desc, filters, body);
-  }
-
-  function toolsCard() {
-    var tool = function (href, name, about) {
-      return el("div", { class: "tool" }, [el("a", { href: href, target: "_blank", rel: "noopener", text: name }), el("p", { text: about })]);
-    };
-    return card("Tools", null, null, [el("div", { class: "tools" }, [
-      tool("/league", "Lightning League", "The four classes' points. Add or take away points; every change is logged."),
-      tool("/health", "Health check", "One line, no password. Point an uptime monitor at it and alert when it says FAILED."),
-      tool("/test-broadcast?env=sandbox", "Send a test bell to Xcode builds", "Sends one push on the sandbox channel and explains Apple's answer. Students' phones aren't affected."),
-      tool("/status.json?day=" + encodeURIComponent(data.day), "Raw data (JSON)", "Everything on this page, for scripts."),
-      tool("https://icloud.developer.apple.com/dashboard/notifications", "Apple Push Notifications Console", "How many phones are listening on the broadcast channel. The Worker never knows.")
-    ])]);
-  }
-
-  function footer() {
-    return el("footer", null, [
-      "Loaded " + whenOf(data.generatedAt) + ". Each load uses 2 of the free plan's 1,000 daily storage listings, so this page refreshes only when you press Refresh. This browser stays signed in for a year · ",
-      el("a", { href: "/logout", text: "Sign out" })
-    ]);
-  }
-
-  // ── Rendering and loading ─────────────────────────────────────────────────
-
-  function render() {
-    var app = document.getElementById("app");
-    app.textContent = "";
-    [header(), banner(), scheduleWarnings(), passwordNotice(), kpis(), bellsCard(), sendsCard(), issuesCard(), toolsCard(), footer()]
-      .forEach(function (n) { if (n) app.appendChild(n); });
-  }
-
-  function load(day) {
-    var button = document.getElementById("refresh");
-    if (button) { button.disabled = true; button.textContent = "Loading…"; }
-    fetch("/status.json?day=" + encodeURIComponent(day), { credentials: "same-origin", headers: { accept: "application/json" } })
-      .then(function (r) { if (!r.ok) throw new Error("The server answered " + r.status + "."); return r.json(); })
-      .then(function (d) {
-        data = d;
-        try { history.replaceState(null, "", d.day === d.today ? "/status" : "/status?day=" + d.day); } catch (e) {}
-        render();
-      })
-      .catch(function (e) {
-        if (button) { button.disabled = false; button.textContent = "Refresh"; }
-        var app = document.getElementById("app");
-        var old = document.getElementById("load-error");
-        if (old) old.remove();
-        app.insertBefore(el("div", { id: "load-error", class: "banner bad error", role: "alert" }, [
-          el("div", null, [el("b", { text: "Couldn't load" }), el("span", { class: "muted", text: e.message + " Try again, or reload the page to sign in again." })])
-        ]), app.children[1] || null);
-      });
-  }
-
+  if (out.bells === "posted" && !out.events.length && !out.hidden.length && !out.note) return null;
+  return out;
+}
+function savedNormalized(day) { return fixes()[day] ? normalized(draftFor(day)) : null; }
+function isDirty() {
+  if (!state.draft) return false;
+  return JSON.stringify(normalized(state.draft)) !== JSON.stringify(savedNormalized(state.draftDay));
+}
+function select(day) {
+  if (day === state.selected && state.draftDay === day) return;
+  if (isDirty() && !confirm("Discard changes to " + shortDay(state.draftDay) + "?")) return;
+  state.selected = day;
+  state.month = day.slice(0, 7);
+  state.draft = draftFor(day);
+  state.draftDay = day;
+  state.guessNote = null;
   render();
+}
+window.addEventListener("beforeunload", function (e) { if (isDirty()) { e.preventDefault(); e.returnValue = ""; } });
+
+// ── Health ──────────────────────────────────────────────────────────────────
+function passwordNotice() {
+  var box = clear(document.getElementById("notice"));
+  if (data.separatePassword) return;
+  box.appendChild(el("div", { class: "notice" }, [el("b", { text: "No dashboard password. " }), "Set DASHBOARD_PASSWORD in Cloudflare."]));
+}
+function tile(opts) {
+  return el(opts.drawer ? "button" : "div", { class: "block tile" + (state.drawer && state.drawer === opts.drawer ? " open" : ""), type: opts.drawer ? "button" : null, "aria-expanded": opts.drawer ? String(state.drawer === opts.drawer) : null, on: opts.drawer ? { click: function () { state.drawer = state.drawer === opts.drawer ? null : opts.drawer; render(); } } : null }, [
+    el("div", { class: "eyebrow", text: opts.label }),
+    el("div", { class: "value" }, [el("span", { class: "dot " + opts.tone }), opts.value]),
+    opts.sub ? el("div", { class: "sub", text: opts.sub, title: opts.sub }) : null
+  ]);
+}
+function renderHealth() {
+  var box = clear(document.getElementById("health"));
+  var h = String(data.health || "");
+  var tone = /FAILED/.test(h) ? "bad" : /UNKNOWN/.test(h) ? "warn" : /idle/.test(h) ? "" : "good";
+  var value = /FAILED/.test(h) ? "Failed" : /UNKNOWN/.test(h) ? "Unknown" : /idle/.test(h) ? "Idle" : "Working";
+  var sub = h.replace(/^broadcast:\s*/, "").replace(/^(ok|idle|FAILED|UNKNOWN),?\s*/i, "").replace(/^\((.*)\)$/, "$1");
+  box.appendChild(tile({ label: "Lock Screen bells", value: value, tone: tone, sub: sub, drawer: "bells" }));
+
+  var open = openUnreadable();
+  var soon = open.filter(function (d) { return d <= addDays(TODAY, 7); });
+  box.appendChild(tile({ label: "Schedules", tone: open.length ? (soon.length ? "bad" : "warn") : "good",
+    value: open.length ? open.length + " unreadable" : "All readable",
+    sub: open.length ? "Next: " + shortDay(open[0]) : null, drawer: open.length ? "unreadable" : null }));
+
+  var reports = otherReports();
+  var devices = reports.reduce(function (n, g) { return n + g.deviceCount; }, 0);
+  box.appendChild(tile({ label: "Problem reports", tone: reports.length ? "warn" : "good",
+    value: reports.length ? reports.length + (reports.length === 1 ? " problem" : " problems") : "None",
+    sub: reports.length ? devices + (devices === 1 ? " device" : " devices") : null, drawer: reports.length ? "reports" : null }));
+
+  var upcoming = Object.keys(fixes()).filter(function (d) { return d >= TODAY; }).sort();
+  box.appendChild(tile({ label: "Day fixes", tone: upcoming.length ? "blue" : "",
+    value: upcoming.length ? upcoming.length + (upcoming.length === 1 ? " day" : " days") : "None",
+    sub: upcoming.length ? "Next: " + shortDay(upcoming[0]) : null, drawer: "fixes" }));
+}
+function renderDrawer() {
+  var box = clear(document.getElementById("drawer"));
+  if (!state.drawer) return;
+  var d = el("section", { class: "block drawer" });
+  function jump(day) { return el("button", { class: "linkish", type: "button", text: shortDay(day), on: { click: function () { select(day); document.getElementById("day").scrollIntoView({ behavior: "smooth", block: "start" }); } } }); }
+  if (state.drawer === "bells") {
+    var b = data.broadcast || {};
+    d.appendChild(el("h2", { text: "Today's bells" }));
+    if (!b.bells || !b.bells.length) d.appendChild(el("p", { class: "muted small", text: "None reported yet." }));
+    else {
+      d.appendChild(el("div", { class: "bells" }, b.bells.map(function (x) {
+        return el("span", { class: "bell " + x.status, title: x.status, text: clock(x.time).replace(/ (AM|PM)$/, "") + (x.status === "sent" ? " ✓" : x.status === "missed" ? " ✕" : "") });
+      })));
+      var last = b.lastResult && b.lastResult.production;
+      d.appendChild(el("p", { class: "muted small" }, [
+        last ? "Apple: " + (last.text || last.status) + " · " : "",
+        el("a", { href: "https://icloud.developer.apple.com/dashboard/notifications", target: "_blank", rel: "noopener", text: "Who's listening" })
+      ]));
+    }
+  } else if (state.drawer === "unreadable") {
+    var u = unreadable();
+    d.appendChild(el("h2", { text: "Unreadable days" }));
+    d.appendChild(el("ul", { class: "log" }, openUnreadable().map(function (day) {
+      return el("li", {}, [jump(day), el("span", { class: "muted small", text: String(u[day].detail || "").split(" — ")[0] })]);
+    })));
+  } else if (state.drawer === "reports") {
+    d.appendChild(el("h2", { text: "Problem reports" }));
+    otherReports().forEach(function (g) {
+      d.appendChild(el("details", { class: "report" }, [
+        el("summary", {}, [el("b", { text: KIND_NAMES[g.kind] || g.kind }), g.subject ? el("span", { class: "muted", text: g.subject }) : null, el("span", { class: "count", text: g.deviceCount + (g.deviceCount === 1 ? " device" : " devices") }), el("span", { class: "muted small", text: g.day === data.issues.today ? "today" : g.day })]),
+        g.example ? el("p", { class: "detail", text: g.example }) : null,
+        el("table", {}, [el("tbody", {}, g.reports.slice(0, 50).map(function (r) {
+          return el("tr", {}, [el("td", { text: when(r.at) }), el("td", { text: r.appVersion || "" }), el("td", { text: r.osVersion ? "iOS " + r.osVersion : "" }), el("td", { text: r.detail || "" })]);
+        }))])
+      ]));
+    });
+  } else if (state.drawer === "fixes") {
+    var log = (data.overrides && data.overrides.log) || [];
+    d.appendChild(el("h2", { text: "Recent changes" }));
+    if (!log.length) d.appendChild(el("p", { class: "muted small", text: "None yet." }));
+    else d.appendChild(el("ul", { class: "log" }, log.map(function (e) {
+      return el("li", {}, [el("span", { class: "muted small", text: when(e.at) }), jump(e.day), el("span", { text: e.summary })]);
+    })));
+  }
+  box.appendChild(d);
+}
+
+// ── Calendar ────────────────────────────────────────────────────────────────
+function renderCalendar() {
+  var box = clear(document.getElementById("cal"));
+  var y = Number(state.month.slice(0, 4)), m = Number(state.month.slice(5, 7));
+  var first = state.month + "-01";
+  var count = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  function shift(n) { var d = new Date(Date.UTC(y, m - 1 + n, 1)); state.month = iso(d).slice(0, 7); render(); }
+  box.appendChild(el("div", { class: "cal-head" }, [
+    el("h2", {}, [el("span", { text: MONTHS[m - 1] }), " " + y]),
+    el("button", { class: "today-btn", type: "button", text: "Today", on: { click: function () { select(TODAY); } } }),
+    el("button", { class: "icon-btn", type: "button", "aria-label": "Previous month", text: "‹", on: { click: function () { shift(-1); } } }),
+    el("button", { class: "icon-btn", type: "button", "aria-label": "Next month", text: "›", on: { click: function () { shift(1); } } })
+  ]));
+  box.appendChild(el("div", { class: "weekdays" }, ["SUN","MON","TUE","WED","THU","FRI","SAT"].map(function (d) { return el("div", { class: "eyebrow", text: d }); })));
+  var grid = el("div", { class: "grid", role: "grid" });
+  for (var b = 0; b < weekday(first); b++) grid.appendChild(el("div", { class: "cell blank" }));
+  var u = unreadable(), f = fixes();
+  for (var i = 1; i <= count; i++) {
+    (function (day) {
+      var wd = weekday(day);
+      var hid = f[day] ? (f[day].hidden || []) : [];
+      var evs = eventsOn(day).filter(function (e) { return !e.isPosting && hid.indexOf(e.uid) < 0; });
+      var added = f[day] ? (f[day].events || []).length : 0;
+      var marks = [];
+      if (u[day] && !fixedBells(day)) marks.push(el("i", { class: "mark bad", title: "Unreadable" }));
+      if (f[day]) marks.push(el("i", { class: "mark fix", title: "Fixed" }));
+      for (var k = 0; k < Math.min(3, evs.length + added); k++) marks.push(el("i", { class: "mark evm" }));
+      var cls = "cell" + (day === TODAY ? " today" : "") + (day === state.selected ? " selected" : "") + ((wd === 0 || wd === 6 || isHoliday(day)) ? " off" : "");
+      var label = longDay(day) + (u[day] && !fixedBells(day) ? ", unreadable" : "") + (f[day] ? ", fixed" : "");
+      grid.appendChild(el("button", { class: cls, type: "button", "aria-label": label, "aria-pressed": String(day === state.selected), on: { click: function () { select(day); } } }, [
+        el("span", { class: "num", text: String(Number(day.slice(8))) }), el("span", { class: "marks" }, marks)
+      ]));
+    })(state.month + "-" + pad(i));
+  }
+  box.appendChild(grid);
+  box.appendChild(el("div", { class: "legend" }, [
+    el("span", {}, [el("i", { class: "mark bad" }), "Unreadable"]),
+    el("span", {}, [el("i", { class: "mark fix" }), "Fixed"]),
+    el("span", {}, [el("i", { class: "mark evm" }), "Events"])
+  ]));
+  if (!state.feedLoaded) box.appendChild(el("p", { class: "feedstate" + (state.feedError ? " bad" : ""), text: state.feedError ? "Calendar didn't load. Fixes still work." : "Loading calendar…" }));
+}
+
+// ── The day ─────────────────────────────────────────────────────────────────
+function renderDay() {
+  var box = clear(document.getElementById("day"));
+  var day = state.selected, d = state.draft, saved = fixes()[day], u = unreadable()[day];
+  var wd = weekday(day);
+  var chip;
+  if (saved && saved.bells === "fixed") chip = el("span", { class: "chip fix", text: "Bells fixed" });
+  else if (saved && saved.bells === "none") chip = el("span", { class: "chip fix", text: "No classes" });
+  else if (u) chip = el("span", { class: "chip bad", text: "Unreadable" });
+  else if (saved) chip = el("span", { class: "chip fix", text: "Fixed" });
+  else if (isHoliday(day)) chip = el("span", { class: "chip", text: "No school" });
+  else if (wd === 0 || wd === 6) chip = el("span", { class: "chip", text: "Weekend" });
+  else if (postings(day).length) chip = el("span", { class: "chip good", text: "Posted" });
+  else if (state.feedLoaded) chip = el("span", { class: "chip", text: "Nothing posted" });
+  box.appendChild(el("div", { class: "day-head" }, [el("div", {}, [el("h2", { text: longDay(day) }), chip]),
+    saved ? el("span", { class: "muted small", text: "Changed " + when(saved.updated) }) : null]));
+  if (u && !fixedBells(day)) {
+    var reason = String(u.detail || "no bell times").split(" — ")[0];
+    box.appendChild(el("p", { class: "why" }, [el("b", { text: "Devices report: " }), reason.charAt(0).toUpperCase() + reason.slice(1) + "."]));
+  }
+
+  // Bells
+  var sec = el("div", { class: "section" }, [el("h3", { text: "Bell schedule" })]);
+  sec.appendChild(el("div", { class: "seg blue", role: "group", "aria-label": "Bell schedule" }, [[false, "From the calendar"], [true, "Fix here"]].map(function (o) {
+    return el("button", { type: "button", class: d.fixing === o[0] ? "on" : null, "aria-pressed": String(d.fixing === o[0]), text: o[1], on: { click: function () { setFixing(o[0]); } } });
+  })));
+  if (!d.fixing) sec.appendChild(postedView(day));
+  else {
+    var on = d.bells !== "none";
+    sec.appendChild(el("label", { class: "toggle" }, [
+      el("span", {}, [el("b", { text: "Classes today" }), on ? null : el("span", { text: "No bells, no Live Activity." })]),
+      el("input", { type: "checkbox", role: "switch", class: "switch", checked: on, "aria-label": "Classes today", on: { change: function (ev) { setClasses(ev.target.checked); } } })
+    ]));
+    if (d.bells === "fixed") sec.appendChild(editor(day));
+    else if (d.bells === "posted") {
+      sec.appendChild(postedView(day));
+      sec.appendChild(el("button", { class: "add", type: "button", text: "Edit bells", on: { click: function () { editBells(true); } } }));
+    }
+  }
+  box.appendChild(sec);
+
+  // Events
+  var evSec = el("div", { class: "section" }, [el("h3", { text: "Events" })]);
+  var cal = eventsOn(day).filter(function (e) { return !e.isPosting; });
+  var list = el("div", { class: "evlist" });
+  cal.forEach(function (e) {
+    // Hidden per day, by the event's own ID. An event that runs over
+    // several days is one event in the app, kept on the day it starts.
+    var isHidden = d.hidden.indexOf(e.uid) >= 0;
+    if (!d.fixing && isHidden) return;
+    var action = !d.fixing || !e.uid ? null
+      : e.day !== day ? el("span", { class: "cont", text: "From " + shortDay(e.day) })
+      : el("button", { class: "hide", type: "button", "aria-label": (isHidden ? "Show " : "Hide ") + e.title, text: isHidden ? "Show" : "Hide", on: { click: function () {
+          if (isHidden) d.hidden.splice(d.hidden.indexOf(e.uid), 1); else d.hidden.push(e.uid);
+          render();
+        } } });
+    list.appendChild(el("div", { class: "ev" + (isHidden ? " hidden" : "") }, [
+      el("span", { class: "t", text: e.allDay ? "All day" : clock(e.start) }),
+      el("span", { class: "title", text: e.title }),
+      isHidden ? el("span", { class: "tag", text: "Hidden" }) : null,
+      action
+    ]));
+  });
+  if (!d.fixing) {
+    (saved ? saved.events || [] : []).forEach(function (e) {
+      list.appendChild(el("div", { class: "ev" }, [el("span", { class: "t", text: e.allDay ? "All day" : clock(e.start) }), el("span", { class: "title", text: e.title })]));
+    });
+    if (!list.firstChild) list.appendChild(el("p", { class: "hint", style: "margin:0", text: state.feedLoaded ? "None" : "Loading…" }));
+    evSec.appendChild(list);
+  } else {
+    d.events.forEach(function (e, i) { list.appendChild(eventEditor(e, i)); });
+    evSec.appendChild(list);
+    var stale = d.hidden.filter(function (uid) { return !cal.some(function (e) { return e.uid === uid; }); });
+    if (stale.length && state.feedLoaded) evSec.appendChild(el("p", { class: "hint", text: stale.length + " hidden " + (stale.length === 1 ? "event is" : "events are") + " gone from the calendar." }));
+    evSec.appendChild(el("button", { class: "add", type: "button", text: "+ Add event", on: { click: function () {
+      var n = 1; while (d.events.some(function (e) { return e.id === "e" + n; })) n++;
+      d.events.push({ id: "e" + n, title: "", allDay: true, start: "", end: "", location: "", notes: "", category: "Student Activities" });
+      render();
+    } } }));
+  }
+  box.appendChild(evSec);
+
+  if (d.fixing) box.appendChild(el("div", { class: "section" }, [
+    el("input", { class: "noteinput", type: "text", maxlength: "200", placeholder: "Note (optional)", "aria-label": "Note", value: d.note, on: { input: function (ev) { d.note = ev.target.value; renderSavebar(); } } })]));
+
+  box.appendChild(el("div", { class: "foot" }, [el("a", { href: "https://www.lasalleyakima.org/events", target: "_blank", rel: "noopener", class: "small", text: "La Salle calendar" })]));
+}
+function postings(day) { return eventsOn(day).filter(function (e) { return e.isPosting; }); }
+function postedView(day) {
+  var wrap = el("div", {});
+  if (!state.feedLoaded) { wrap.appendChild(el("p", { class: "hint", text: state.feedError ? "Calendar didn't load." : "Loading…" })); return wrap; }
+  var posts = postings(day);
+  if (!posts.length) { wrap.appendChild(el("p", { class: "hint", text: "Nothing posted." })); return wrap; }
+  posts.forEach(function (p) {
+    var text = p.desc.split("\n").map(function (l) { return l.trim(); }).filter(function (l) { return l && l !== "rn"; }).join("\n");
+    wrap.appendChild(el("div", { class: "posting" }, [el("b", { text: p.title }),
+      text && !p.isHoliday ? el("details", {}, [el("summary", { text: "Show posting" }), el("pre", { text: text })])
+        : p.html && /<img/i.test(p.html) ? el("p", { class: "hint", text: "Posted as a picture." }) : null]));
+  });
+  return wrap;
+}
+/** Days devices can't read, or with nothing posted, open straight to the editor. */
+function needsBells(day) {
+  return (unreadable()[day] && !fixedBells(day)) || (state.feedLoaded && !postings(day).some(function (p) { return !p.isHoliday; }));
+}
+function setFixing(fixing) {
+  var d = state.draft;
+  d.fixing = fixing;
+  if (fixing && d.bells === "posted" && needsBells(state.selected)) { editBells(true); return; }
+  render();
+}
+function setClasses(on) {
+  var d = state.draft;
+  if (!on) { d.bells = "none"; render(); return; }
+  if (d.schedules.all || needsBells(state.selected)) editBells(true);
+  else { d.bells = "posted"; render(); }
+}
+function editBells(edit) {
+  var d = state.draft;
+  if (!edit) { d.bells = "posted"; delete d.schedules.all; state.guessNote = null; render(); return; }
+  d.bells = "fixed";
+  if (!d.schedules.all) {
+    var g = guessPeriods(state.selected);
+    d.schedules.all = { type: guessType(state.selected), periods: g ? g.rows : [{ name: "Period 1", start: "", end: "" }] };
+    state.guessNote = g ? "From the posting. Check the times." : null;
+  }
+  render();
+}
+function editor(day) {
+  var d = state.draft, wrap = el("div", {});
+  var s = d.schedules.all;
+  var templateSel = el("select", { "aria-label": "Start from", on: { change: function (ev) {
+    var v = ev.target.value; ev.target.value = "";
+    if (!v) return;
+    var hasTimes = s.periods.some(function (p) { return p.start || p.end; });
+    if (hasTimes && !confirm("Replace these periods?")) return;
+    if (v === "posted") {
+      var g = guessPeriods(day);
+      if (!g) { toast("No times in the posting.", true); return; }
+      s.periods = g.rows; s.type = guessType(day); state.guessNote = "From the posting. Check the times.";
+    } else if (v.indexOf("copy:") === 0) {
+      var src = fixes()[v.slice(5)];
+      var from = src && src.schedules && src.schedules.all;
+      if (from) { s.periods = copy(from.periods); s.type = from.type; state.guessNote = null; }
+    } else {
+      var t = TEMPLATES[v];
+      s.periods = t.rows.map(function (r) { return { name: r[0], start: r[1], end: r[2] }; }); s.type = t.type;
+      state.guessNote = "Usual 2026–27 times. Check them.";
+    }
+    render();
+  } } }, [el("option", { value: "", text: "Start from…" }), el("option", { value: "posted", text: "The posting" })]
+    .concat(Object.keys(TEMPLATES).map(function (k) { return el("option", { value: k, text: TEMPLATES[k].label }); }))
+    .concat(Object.keys(fixes()).filter(function (x) { return x !== day && fixes()[x].bells === "fixed"; }).sort().map(function (x) { return el("option", { value: "copy:" + x, text: "Copy " + shortDay(x) }); })));
+  var typeSel = el("select", { "aria-label": "Kind of day", on: { change: function (ev) { s.type = ev.target.value; renderSavebar(); } } },
+    data.options.scheduleTypes.map(function (t) { return el("option", { value: t, text: t === "Custom" ? "Other" : t, selected: t === s.type ? true : null }); }));
+  var reset = postings(day).some(function (p) { return !p.isHoliday; }) ? el("button", { class: "add", type: "button", text: "Use calendar bells", on: { click: function () { editBells(false); } } }) : null;
+  wrap.appendChild(el("div", { class: "toolbar" }, [typeSel, templateSel, reset]));
+  if (state.guessNote) wrap.appendChild(el("p", { class: "hint", style: "margin:0 0 10px", text: state.guessNote }));
+  var rows = el("div", { class: "rows" });
+  rows.appendChild(el("div", { class: "prow" }, [el("span"), el("span", { class: "eyebrow", text: "Name" }), el("span", { class: "eyebrow", text: "Starts" }), el("span", { class: "eyebrow", text: "Ends" }), el("span")]));
+  s.periods.forEach(function (p, i) {
+    var low = (p.name || "").toLowerCase();
+    var kind = classNumber(p.name) !== null ? " cls" : low === "lunch" ? " lun" : low === "break" || low === "passing" ? " brk" : "";
+    rows.appendChild(el("div", { class: "prow" + kind }, [
+      el("span", { class: "bar" }),
+      el("input", { type: "text", list: "names", maxlength: "40", value: p.name, "aria-label": "Period name", on: { input: function (ev) { p.name = ev.target.value; renderSavebar(); }, change: function () { render(); } } }),
+      el("input", { type: "time", step: "60", value: p.start, "aria-label": (p.name || "Period") + " starts", on: { input: function (ev) { p.start = ev.target.value; renderSavebar(); } } }),
+      el("input", { type: "time", step: "60", value: p.end, "aria-label": (p.name || "Period") + " ends", on: { input: function (ev) { p.end = ev.target.value; renderSavebar(); } } }),
+      el("button", { class: "del", type: "button", "aria-label": "Remove " + (p.name || "period"), text: "×", on: { click: function () { s.periods.splice(i, 1); render(); } } })
+    ]));
+  });
+  wrap.appendChild(rows);
+  wrap.appendChild(el("button", { class: "add", type: "button", text: "+ Add period", on: { click: function () {
+    var last = s.periods[s.periods.length - 1];
+    var start = last && minutes(last.end) !== null ? Math.min(minutes(last.end) + 5, 1075) : null;
+    s.periods.push({ name: "", start: start === null ? "" : hhmm(start), end: start === null ? "" : hhmm(Math.min(start + 50, 1080)) });
+    render();
+  } } }));
+  wrap.appendChild(el("datalist", { id: "names" }, ["Period 0","Period 1","Period 2","Period 3","Period 4","Period 5","Period 6","Period 7","Period 8","Break","Lunch","Advising/Clubs","Advisory","Liturgy","Assembly","Passing"].map(function (n) { return el("option", { value: n }); })));
+  return wrap;
+}
+function eventEditor(e, i) {
+  var d = state.draft;
+  return el("div", { class: "evedit" }, [
+    el("input", { type: "text", maxlength: "100", placeholder: "Title", value: e.title, "aria-label": "Event title", on: { input: function (ev) { e.title = ev.target.value; renderSavebar(); } } }),
+    el("button", { class: "del", type: "button", "aria-label": "Remove event", text: "×", on: { click: function () { d.events.splice(i, 1); render(); } } }),
+    el("div", { class: "line full" }, [
+      el("label", { class: "check", style: "margin:0" }, [el("input", { type: "checkbox", checked: e.allDay, on: { change: function (ev) { e.allDay = ev.target.checked; render(); } } }), "All day"]),
+      e.allDay ? null : el("input", { type: "time", step: "60", value: e.start, "aria-label": "Starts", on: { input: function (ev) { e.start = ev.target.value; renderSavebar(); } } }),
+      e.allDay ? null : el("span", { class: "muted", text: "to" }),
+      e.allDay ? null : el("input", { type: "time", step: "60", value: e.end, "aria-label": "Ends", on: { input: function (ev) { e.end = ev.target.value; renderSavebar(); } } }),
+      el("select", { "aria-label": "Category", style: "width:auto", on: { change: function (ev) { e.category = ev.target.value; renderSavebar(); } } },
+        data.options.eventCategories.map(function (c) { return el("option", { value: c, text: c, selected: c === e.category ? true : null }); }))
+    ]),
+    el("input", { class: "full", type: "text", maxlength: "100", placeholder: "Where", value: e.location, "aria-label": "Location", on: { input: function (ev) { e.location = ev.target.value; renderSavebar(); } } }),
+    el("textarea", { class: "full", maxlength: "500", placeholder: "Details", "aria-label": "Details", on: { input: function (ev) { e.notes = ev.target.value; renderSavebar(); } } }, [e.notes || ""])
+  ]);
+}
+
+// ── Saving ──────────────────────────────────────────────────────────────────
+function renderSavebar() {
+  var box = clear(document.getElementById("savebar"));
+  if (!isDirty()) return;
+  var problem = draftProblem(state.draft);
+  box.appendChild(el("div", { class: "savebar", role: "region", "aria-label": "Unsaved changes" }, [
+    el("span", { style: problem ? "color:var(--bad)" : null, text: problem || "Unsaved changes" }),
+    el("button", { class: "btn", type: "button", text: "Discard", on: { click: function () { state.draft = draftFor(state.draftDay); state.guessNote = null; render(); } } }),
+    el("button", { class: "btn primary", type: "button", disabled: !!problem, text: "Save", on: { click: function () { save(state.draftDay, normalized(state.draft)); } } })
+  ]));
+}
+var saving = false;
+function save(day, entry) {
+  if (saving) return;
+  saving = true;
+  fetch("/overrides", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ day: day, entry: entry }) })
+    .then(function (r) { return r.json().catch(function () { return { error: "Server answered " + r.status + "." }; }).then(function (body) { return { ok: r.ok, body: body }; }); })
+    .then(function (res) {
+      saving = false;
+      if (!res.ok || !res.body.ok) { toast(res.body.error || "Couldn't save.", true); return; }
+      if (res.body.entry) data.overrides.days[day] = res.body.entry; else delete data.overrides.days[day];
+      data.overrides.log = res.body.log || data.overrides.log;
+      if (state.draftDay === day) { state.draft = draftFor(day); state.guessNote = null; }
+      toast(res.body.entry ? "Saved" : "Back to the calendar");
+      render();
+    })
+    .catch(function (e) { saving = false; toast("Couldn't save: " + e.message, true); });
+}
+
+// ── Draw everything ─────────────────────────────────────────────────────────
+function render() {
+  passwordNotice();
+  renderHealth();
+  renderDrawer();
+  renderCalendar();
+  renderDay();
+  renderSavebar();
+}
+
+state.draft = draftFor(TODAY);
+state.draftDay = TODAY;
+render();
+
+fetch("/feed.ics", { credentials: "same-origin" })
+  .then(function (r) { return r.text().then(function (t) { if (!r.ok) throw new Error(t.slice(0, 120) || String(r.status)); return t; }); })
+  .then(function (text) { state.byDay = indexEvents(parseICS(text)); state.feedLoaded = true; render(); })
+  .catch(function (e) { state.feedError = e.message; render(); });
 })();
 </script>
 </body>
@@ -1921,6 +2372,251 @@ function scheduleWarnings(groups) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
+// MARK: - Day fixes
+//
+// When the La Salle calendar posts a day the app can't read (or reads wrong),
+// someone fixes it here instead of waiting for an app update: the dashboard's
+// day editor saves the right bells, "no classes", or extra events, and the
+// app (2.0.1 and later) reads them from /overrides.json and lets them beat
+// whatever it parsed. The calendar itself is never changed.
+//
+// One KV key, "overrides":
+//
+//   { days: { "2026-12-17": {
+//       bells: "posted" | "fixed" | "none",   posted: the calendar's own bells
+//       schedules: { all: { type, periods: [{ name, start, end }] } },
+//                                             only when fixed; always for everyone
+//       events: [{ id, title, allDay, start, end, location, notes, category }],
+//       hidden: [uid, …],                     calendar events students don't see
+//       note, updated } },
+//     updated, log: [{ at, day, summary }] }   newest change first, last 100
+//
+// Times are Pacific wall-clock "HH:MM", like the posted schedules. A fix is
+// for everyone: the dashboard patches days, it doesn't build per-class
+// schedules (Lion, Nov 27). A day with nothing left on it is removed, and days more
+// than 30 days past drop off on the next save. One read for the app, one read
+// and one write per save — far inside the free plan.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const OVERRIDES_KEY = "overrides";
+const OVERRIDE_LOG_LIMIT = 100;
+const OVERRIDE_KEEP_PAST_DAYS = 30;
+const OVERRIDE_MAX_AHEAD_DAYS = 400;
+const OVERRIDE_MAX_BYTES = 200 * 1024;
+
+/** The app's ScheduleType names a fix can use (not Unknown or Serve-a-thon, which the app builds itself). */
+const SCHEDULE_TYPES = [
+  "Regular", "Regular Liturgy", "Odd Block", "Even Block", "Odd Block Liturgy", "Even Block Liturgy",
+  "Late Start", "Early Release", "Early Release Liturgy", "Assembly", "Extended Lunch", "Special",
+  "Senior Presentation", "Finals", "Custom",
+];
+
+/** The app's EventCategory names an added event can use. */
+const EVENT_CATEGORIES = [
+  "Academics", "Athletics", "Campus Ministry", "Counseling/Guidance", "Faculty/Staff", "Service",
+  "Student Activities", "Visual and Performing Arts", "Other",
+];
+
+/**
+ * The La Salle calendar, as the app reads it, over a window that covers what
+ * the dashboard's calendar shows.
+ */
+const FEED_URL = "https://www.calendarwiz.com/CalendarWiz_iCal.php?crd=lasalleyakima&ical_days_back=45&ical_days_ahead=200";
+
+async function overridesRecord(env) {
+  const stored = await env.TOKENS.get(OVERRIDES_KEY, "json");
+  const days = stored?.days && typeof stored.days === "object" && !Array.isArray(stored.days) ? stored.days : {};
+  return { days, updated: stored?.updated ?? null, log: Array.isArray(stored?.log) ? stored.log : [] };
+}
+
+/** What the app gets: every fixed day. No log. */
+function overridesJSON(record) {
+  return new Response(JSON.stringify({ version: 1, updated: record.updated, days: record.days }), {
+    status: 200, headers: { "content-type": "application/json", "cache-control": "no-store" },
+  });
+}
+
+/** "08:05" → 485; anything else → null. */
+function minutesOf(text) {
+  const m = /^(\d{2}):(\d{2})$/.exec(String(text ?? ""));
+  if (!m) return null;
+  const h = Number(m[1]), min = Number(m[2]);
+  return h < 24 && min < 60 ? h * 60 + min : null;
+}
+
+/** "Period 5" or "Period 5 Final" → 5, as the app reads a class. */
+function classNumber(name) {
+  const m = /^period (\d{1,2})( final)?$/i.exec(String(name).trim());
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * Why these periods can't be used, or null. The app's own checks
+ * (ScheduleValidator), so a fix the dashboard accepts is one the app trusts.
+ */
+function periodsProblem(periods) {
+  if (!Array.isArray(periods) || periods.length === 0) return "Add at least one period.";
+  if (periods.length > 20) return "A day can have at most 20 periods.";
+  const seen = new Set();
+  let previous = null;
+  for (const p of periods) {
+    const name = String(p?.name ?? "").trim();
+    if (!name) return "Every period needs a name.";
+    if (name.length > 40) return `"${name.slice(0, 20)}…" is too long a name.`;
+    const start = minutesOf(p.start), end = minutesOf(p.end);
+    if (start === null || end === null) return `${name} needs a start and an end time.`;
+    if (end <= start) return `${name} ends before it starts.`;
+    if (start < 5 * 60 || end > 18 * 60) return `${name} is outside the school day (5 AM to 6 PM).`;
+    const n = classNumber(name);
+    const lower = name.toLowerCase();
+    const limit = n !== null ? 180 : ["lunch", "break", "passing"].includes(lower) ? 75 : null;
+    if (limit !== null && end - start > limit) return `${name} runs ${end - start} minutes, more than ${limit}.`;
+    if (n !== null) {
+      if (seen.has(n)) return `Period ${n} is listed twice.`;
+      seen.add(n);
+    }
+    if (previous && start < previous.end) return `${name} starts before ${previous.name} ends.`;
+    previous = { name, end };
+  }
+  return null;
+}
+
+/**
+ * A day's fix, cleaned and checked: { entry } (null when nothing is left on
+ * the day) or { error } in plain English.
+ */
+function cleanOverride(input) {
+  if (input === null || input === undefined) return { entry: null };
+  if (typeof input !== "object") return { error: "That isn't a day fix." };
+  const bells = input.bells ?? "posted";
+  if (!["posted", "fixed", "none"].includes(bells)) return { error: "Bells must be posted, fixed or none." };
+
+  const entry = { bells };
+  if (bells === "fixed") {
+    const schedules = input.schedules && typeof input.schedules === "object" ? input.schedules : {};
+    if (Object.keys(schedules).some(k => k !== "all")) return { error: "Fixed bells are for everyone." };
+    const s = schedules.all;
+    if (!s) return { error: "A fixed day needs its bells." };
+    const type = SCHEDULE_TYPES.includes(s.type) ? s.type : "Custom";
+    const periods = (Array.isArray(s.periods) ? s.periods : []).map(p => ({
+      name: String(p?.name ?? "").replace(/\s+/g, " ").trim(),
+      start: String(p?.start ?? ""),
+      end: String(p?.end ?? ""),
+    }));
+    const problem = periodsProblem(periods);
+    if (problem) return { error: problem };
+    entry.schedules = { all: { type, periods } };
+  }
+
+  const events = Array.isArray(input.events) ? input.events : [];
+  if (events.length > 20) return { error: "A day can have at most 20 added events." };
+  entry.events = [];
+  for (const [i, e] of events.entries()) {
+    const title = String(e?.title ?? "").replace(/\s+/g, " ").trim();
+    if (!title) return { error: "Every added event needs a title." };
+    if (title.length > 100) return { error: "An event title can be at most 100 characters." };
+    const allDay = e.allDay !== false;
+    const event = {
+      id: /^[A-Za-z0-9_-]{1,40}$/.test(String(e.id ?? "")) ? String(e.id) : `e${i + 1}`,
+      title,
+      allDay,
+      location: String(e.location ?? "").replace(/\s+/g, " ").trim().slice(0, 100),
+      notes: String(e.notes ?? "").trim().slice(0, 500),
+      category: EVENT_CATEGORIES.includes(e.category) ? e.category : "Student Activities",
+    };
+    if (!allDay) {
+      const start = minutesOf(e.start), end = minutesOf(e.end);
+      if (start === null || end === null) return { error: `"${title}" needs a start and an end time, or All day.` };
+      if (end <= start) return { error: `"${title}" ends before it starts.` };
+      event.start = e.start;
+      event.end = e.end;
+    }
+    entry.events.push(event);
+  }
+
+  // Calendar events hidden from students that day, by their iCal UID. Only
+  // what students see changes: the day's bells are still read from the
+  // postings (or fixed above).
+  const hidden = Array.isArray(input.hidden) ? input.hidden : [];
+  if (hidden.length > 50) return { error: "A day can hide at most 50 events." };
+  entry.hidden = [];
+  for (const uid of hidden) {
+    if (typeof uid !== "string" || !uid.trim() || uid.length > 200) return { error: "That isn't a calendar event to hide." };
+    if (!entry.hidden.includes(uid.trim())) entry.hidden.push(uid.trim());
+  }
+
+  entry.note = String(input.note ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  if (entry.bells === "posted" && entry.events.length === 0 && entry.hidden.length === 0 && !entry.note) return { entry: null };
+  return { entry };
+}
+
+/** One line for the change log: "Bells fixed: Finals, 5 periods · 1 event". */
+function overrideSummary(entry) {
+  if (!entry) return "Fixes removed";
+  const parts = [];
+  if (entry.bells === "fixed") {
+    const all = entry.schedules.all;
+    parts.push(`Bells fixed: ${all.type}, ${all.periods.length} period${all.periods.length === 1 ? "" : "s"}`);
+  } else if (entry.bells === "none") {
+    parts.push("No classes");
+  }
+  if (entry.events.length) parts.push(`${entry.events.length} event${entry.events.length === 1 ? "" : "s"}`);
+  if (entry.hidden?.length) parts.push(`${entry.hidden.length} hidden`);
+  if (!parts.length) parts.push("Note");
+  return parts.join(" · ");
+}
+
+/** POST /overrides: { day, entry } from the dashboard; entry null removes the day's fixes. */
+async function handleOverrideChange(request, env) {
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "That wasn't JSON." }, 400); }
+  const day = String(body?.day ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return json({ error: "day must look like 2026-12-17." }, 400);
+  const today = nowInPT().iso;
+  if (day < addDaysISO(today, -OVERRIDE_KEEP_PAST_DAYS) || day > addDaysISO(today, OVERRIDE_MAX_AHEAD_DAYS)) {
+    return json({ error: "That day is too far away to fix." }, 400);
+  }
+  const cleaned = cleanOverride(body.entry);
+  if (cleaned.error) return json({ error: cleaned.error }, 400);
+
+  const record = await overridesRecord(env);
+  const at = new Date().toISOString();
+  if (cleaned.entry) record.days[day] = { ...cleaned.entry, updated: at };
+  else delete record.days[day];
+  const oldest = addDaysISO(today, -OVERRIDE_KEEP_PAST_DAYS);
+  for (const d of Object.keys(record.days)) if (d < oldest) delete record.days[d];
+  record.updated = at;
+  record.log = [{ at, day, summary: overrideSummary(cleaned.entry) }, ...record.log].slice(0, OVERRIDE_LOG_LIMIT);
+
+  const text = JSON.stringify(record);
+  if (text.length > OVERRIDE_MAX_BYTES) return json({ error: "Too many days are fixed to save another. Remove some old ones first." }, 400);
+  await env.TOKENS.put(OVERRIDES_KEY, text);
+  console.log(`[Overrides] ${day}: ${overrideSummary(cleaned.entry)}`);
+  return json({ ok: true, day, entry: record.days[day] ?? null, updated: at, log: record.log.slice(0, 20) }, 200);
+}
+
+/**
+ * GET /feed.ics: the La Salle calendar, passed straight through for the
+ * dashboard's calendar. CalendarWiz sends no CORS headers, so the page can't
+ * fetch it itself. The body is streamed, not parsed (the browser parses it),
+ * which keeps this inside the free plan's CPU limit however big the feed is.
+ */
+async function handleFeed() {
+  let upstream;
+  try {
+    upstream = await fetch(FEED_URL, { headers: { accept: "text/calendar" }, cf: { cacheTtl: 300, cacheEverything: true } });
+  } catch (e) {
+    return new Response(`Couldn't reach the La Salle calendar: ${e.message}`, { status: 502, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
+  if (!upstream.ok) {
+    return new Response(`The La Salle calendar answered ${upstream.status}.`, { status: 502, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }
+  return new Response(upstream.body, {
+    status: 200, headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "private, max-age=300" },
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
 // MARK: - Lightning League
 //
 // The four classes compete for points all year. ASB changes them on /league
@@ -1959,16 +2655,17 @@ function leagueJSON(record) {
 }
 
 /**
- * Who may change points: the dashboard password presented directly (scripts),
- * or a signed-in browser posting the /league form from this same Worker.
+ * Who may change something (League points, day fixes): the dashboard
+ * password presented directly (scripts), or a signed-in browser posting from
+ * this same Worker's own page.
  *
  * The general rule (requireAuth) lets the sign-in cookie only LOOK, so a link
- * on another site can't act with an admin's cookie. This is the one form that
- * changes something, so it checks harder instead: the cookie is SameSite=Strict
- * (the browser won't send it from another site), and Sec-Fetch-Site and Origin
- * must both say the request came from this Worker's own page.
+ * on another site can't act with an admin's cookie. Changes check harder
+ * instead: the cookie is SameSite=Strict (the browser won't send it from
+ * another site), and Sec-Fetch-Site and Origin must both say the request came
+ * from this Worker's own page.
  */
-async function requireLeagueEditor(request, env) {
+async function requireEditor(request, env) {
   if (!env.CLIENT_SECRET) return missingSecret();
   const header = request.headers.get("authorization") || "";
   const scheme = header.slice(0, header.indexOf(" ")).toLowerCase();
@@ -1982,7 +2679,7 @@ async function requireLeagueEditor(request, env) {
   const sameSite = request.headers.get("sec-fetch-site") === "same-origin";
   const sameOrigin = request.headers.get("origin") === url.origin;
   if (sameSite && sameOrigin && await validSession(request, env)) return null;
-  console.log("[Auth] league change refused");
+  console.log(`[Auth] change refused: ${request.method} ${url.pathname}`);
   return unauthorized(request);
 }
 
@@ -2047,68 +2744,69 @@ function leaguePage(record, error) {
   const places = leaguePlaces(record.scores);
   const rows = [...LEAGUE_TEAMS].reverse();
   const top = Math.max(1, ...LEAGUE_TEAMS.map(t => record.scores[t.id]));
+  const leader = Math.max(...LEAGUE_TEAMS.map(t => record.scores[t.id]));
   const when = iso => new Date(iso).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   const byId = Object.fromEntries(LEAGUE_TEAMS.map(t => [t.id, t]));
 
+  // The leader's points get the app's gold slant, as on the Sports tab's strip.
   const standings = rows.map(t => `
 <div class="row">
   <span class="rank">${places[t.id]}</span>
-  <div class="who"><b>${esc(t.name)}</b><span>${esc(t.grade)}</span></div>
+  <div class="who"><b style="color:${t.color}">${esc(t.name)}</b><span>${esc(t.grade)}</span></div>
   <div class="bar"><i style="width:${Math.round(100 * record.scores[t.id] / top)}%;background:${t.color}"></i></div>
-  <span class="pts">${record.scores[t.id].toLocaleString("en-US")}</span>
+  <span class="pts${leader > 0 && record.scores[t.id] === leader ? " lead" : ""}">${record.scores[t.id].toLocaleString("en-US")}</span>
 </div>`).join("");
 
   const form = `
 <form method="post" action="/league" class="change">
-  <label>Points<input name="points" type="text" inputmode="numeric" pattern="[+\\-\u2212]?[0-9]+" placeholder="25 or -10" required autofocus></label>
-  <label>Class<select name="team" required>
+  <label><span class="eyebrow">Points</span><input name="points" type="text" inputmode="numeric" pattern="[+\\-−]?[0-9]+" placeholder="25 or -10" required autofocus></label>
+  <label><span class="eyebrow">Class</span><select name="team" required>
     <option value="" disabled selected>Choose…</option>
     ${rows.map(t => `<option value="${t.id}">${esc(t.name)} (${esc(t.grade)}) · ${record.scores[t.id].toLocaleString("en-US")}</option>`).join("")}
   </select></label>
-  <label class="note">What for? <span>(optional)</span><input name="note" type="text" maxlength="120" placeholder="Spirit week day 2"></label>
-  <button type="submit">Submit</button>
+  <label class="note"><span class="eyebrow">What for? <em>Optional</em></span><input name="note" type="text" maxlength="120" placeholder="Spirit week day 2"></label>
+  <button type="submit" class="btn">Submit</button>
 </form>`;
 
-  const log = record.log.length ? `<table><thead><tr><th>When</th><th>Class</th><th>Points</th><th>What for</th></tr></thead><tbody>${
+  const log = record.log.length ? `<table><thead><tr><th class="eyebrow">When</th><th class="eyebrow">Class</th><th class="eyebrow">Points</th><th class="eyebrow">What for</th></tr></thead><tbody>${
     record.log.map(e => `<tr><td>${esc(when(e.at))}</td><td>${esc(byId[e.team]?.name ?? e.team)}</td><td class="${e.delta > 0 ? "plus" : "minus"}">${e.delta > 0 ? "+" : "−"}${Math.abs(e.delta).toLocaleString("en-US")}</td><td>${esc(e.note || "—")}</td></tr>`).join("")
   }</tbody></table>` : `<p class="muted">No changes yet.</p>`;
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>Lightning League · LHS Life</title>
-<style>
-:root{--bg:#f2f3f7;--card:#fff;--text:#0a0c10;--muted:#5b6472;--line:#e3e6ec;--accent:#2f5fc4;--gold:#a8790a;--bad:#d64545;--good:#1f8a4c;color-scheme:light}
-@media (prefers-color-scheme:dark){:root{--bg:#0a0c10;--card:#13161c;--text:#fff;--muted:#8a93a8;--line:#262b36;--accent:#3a6fd8;--gold:#f5b800;--bad:#ff6b6b;--good:#4fd18b;color-scheme:dark}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding:16px}
-main{max-width:720px;margin:0 auto}
-header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin:8px 0 16px}
-h1{font-size:24px;margin:0}h1::after{content:"";display:block;width:40px;height:3px;border-radius:2px;background:var(--gold);margin-top:6px}
-h2{font-size:16px;margin:0 0 12px}
-nav a{color:var(--accent);text-decoration:none;margin-left:14px;font-size:14px}
-section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
-.row{display:grid;grid-template-columns:24px 120px 1fr 64px;align-items:center;gap:12px;padding:8px 0}
-.rank{font-weight:800;color:var(--muted);text-align:center}
-.who b{display:block}.who span{font-size:13px;color:var(--muted)}
-.bar{height:14px;border-radius:7px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;border-radius:7px;min-width:4px}
-.pts{text-align:right;font-weight:800;font-variant-numeric:tabular-nums;font-size:18px}
-.change{display:grid;grid-template-columns:120px 1fr;gap:12px}
-.change label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--muted)}
-.change label span{font-weight:400}
+<style>${PAGE_CSS}
+main{max-width:760px;margin:0 auto;padding:20px 20px 60px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:4px 0 18px;flex-wrap:wrap}
+nav{display:flex;gap:8px}
+h2{font:800 17px/1.2 var(--round);margin:0 0 12px}
+section{padding:18px 20px;margin-bottom:14px}
+.row{display:grid;grid-template-columns:26px 130px 1fr 84px;align-items:center;gap:14px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.rank{font:800 15px/1 var(--round);color:var(--muted);text-align:center}
+.who b{display:block;font:800 17px/1.2 var(--round)}.who span{font-size:13px;color:var(--muted)}
+.bar{height:12px;border-radius:6px;background:var(--raised);overflow:hidden}.bar i{display:block;height:100%;border-radius:6px;min-width:4px}
+.pts{justify-self:end;position:relative;z-index:0;padding:2px 9px;font:800 22px/1.1 var(--round);font-variant-numeric:tabular-nums}
+.pts.lead{color:#0A0C10}
+.pts.lead::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--slash);clip-path:polygon(7px 0,100% 0,calc(100% - 7px) 100%,0 100%)}
+.change{display:grid;grid-template-columns:140px 1fr;gap:12px}
+.change label{display:flex;flex-direction:column;gap:6px}
+.change label em{font-style:normal;text-transform:none;letter-spacing:0;font-weight:600;opacity:.8}
 .change .note{grid-column:1/-1}
-input,select{width:100%;font:inherit;padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
-button{grid-column:1/-1;font:inherit;font-weight:600;padding:11px;border:0;border-radius:9px;cursor:pointer;color:#fff;background:var(--accent)}
-.error{background:color-mix(in srgb,var(--bad) 12%,transparent);color:var(--bad);border-radius:10px;padding:10px 12px;margin-bottom:16px}
-table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line)}th{color:var(--muted);font-weight:600;border-top:0}
-.plus{color:var(--good);font-weight:700}.minus{color:var(--bad);font-weight:700}
-.muted{color:var(--muted)}
-@media (max-width:520px){.row{grid-template-columns:20px 92px 1fr 52px;gap:8px}}
+.change .btn{grid-column:1/-1;justify-self:start;padding:11px 28px}
+.error{margin-bottom:14px}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:9px 6px;border-top:1px solid var(--line)}th{border-top:0;padding-top:0}
+.plus{color:var(--good);font-weight:800;font-family:var(--round)}.minus{color:var(--bad);font-weight:800;font-family:var(--round)}
+.foot{margin:12px 0 0;font-size:13px}
+@media (max-width:540px){.row{grid-template-columns:20px 96px 1fr 66px;gap:8px}.pts{font-size:19px}.change{grid-template-columns:1fr}}
 </style></head><body><main>
-<header><h1>Lightning League</h1><nav><a href="/status">Dashboard</a><a href="/logout">Sign out</a></nav></header>
+<header><div><div class="eyebrow">LHS Life</div><h1 class="title">Lightning <span>League</span></h1></div>
+<nav><a class="pill" href="/status">Dashboard <span class="chev">›</span></a><a class="pill" href="/logout">Sign out</a></nav></header>
 ${error ? `<div class="error" role="alert">${esc(error)}</div>` : ""}
-<section><h2>Standings</h2>${standings}
-<p class="muted">${record.updated ? `Last changed ${esc(when(record.updated))}.` : "No points yet."} Students see these in the app's Sports tab.</p></section>
-<section><h2>Change points</h2>${form}<p class="muted">A negative number takes points away.</p></section>
-<section><h2>Changes</h2>${log}</section>
+<section class="block"><h2>Standings</h2>${standings}
+<p class="muted foot">${record.updated ? `Last changed ${esc(when(record.updated))}.` : "No points yet."} Students see these at the top of the app's Sports tab.</p></section>
+<section class="block"><h2>Change points</h2>${form}<p class="muted foot">A negative number takes points away.</p></section>
+<section class="block"><h2>Changes</h2>${log}</section>
 </main></body></html>`;
   return new Response(html, {
     status: 200,

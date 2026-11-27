@@ -180,8 +180,13 @@ final class CalendarStore {
     func refresh() async {
         isLoading = true
         error = nil
+        // Day fixes from the dashboard, alongside the calendar: a small
+        // request that a dead connection fails on its own, keeping the
+        // cached fixes. See DayOverrideStore.
+        async let fixesChanged = DayOverrideStore.shared.refresh()
         do {
             let fetched = try await fetchEventsRetryingOnce()
+            _ = await fixesChanged
             cache.saveEvents(fetched)
             applyEvents(fetched)
             // Before notifications, because a day whose times come from a
@@ -192,6 +197,9 @@ final class CalendarStore {
             LHSLogger.ical.notice("Calendar refreshed — \(fetched.count) events")
             await scheduleNotifications(for: fetched)
         } catch {
+            // A fix can arrive while the calendar can't: apply it to the
+            // calendar already on the phone.
+            if await fixesChanged, let cached = cache.loadEvents() { applyEvents(cached) }
             if IssueReporter.isCancellation(error) {
                 // Not a failure: whatever asked for this refresh went away.
                 LHSLogger.ical.notice("Calendar refresh cancelled")
@@ -240,7 +248,9 @@ final class CalendarStore {
         await scheduleNotifications(for: fetched)
     }
 
-    private func scheduleNotifications(for fetched: [SchoolEvent]) async {
+    private func scheduleNotifications(for all: [SchoolEvent]) async {
+        // A reminder never announces an event hidden on the dashboard.
+        let fetched = DayOverride.visible(all, fixes: DayOverrideStore.shared.days)
         // Called unconditionally: each one clears its own queued reminders
         // first and checks its setting after. Gating the call on the setting
         // meant switching it OFF left the already-queued reminders to fire.
@@ -450,21 +460,29 @@ final class CalendarStore {
         // time window before anything else touches the array — same UID, so
         // tap-to-detail and the notification both resolve to the same event.
         let personalized = ClassOrientationService.personalize(events: fetched, graduationYear: settings.graduationYear)
-        events = personalized.sorted { $0.startDate < $1.startDate }
+            .sorted { $0.startDate < $1.startDate }
+        let fixes = DayOverrideStore.shared.days
         // Read, never guess — see ScheduleResolver. Pictures already read on
         // an earlier run are used straight from their cache, so the first
         // frame of a launch is right; applyImageSchedules reads new ones.
         let resolved = ScheduleResolver.resolve(
-            events: events,
+            events: personalized,
             graduationYear: settings.graduationYear,
             parser: bellParser,
             cachedImagePeriods: { event in
                 ScheduleImageParser.imageURL(inHTML: event.htmlDescription)
                     .flatMap { ScheduleImageParser.cachedPeriods(at: $0, eventID: event.id) }
-            }
+            },
+            overrides: fixes
         )
         let schedules = resolved.schedules
         unreadableSchedules = resolved.unreadable
+        // Events added on the dashboard join the calendar's after the
+        // schedules are read, so one can never be taken for a bell posting,
+        // and hidden ones leave only what students see (the bells above were
+        // read with them).
+        let added = fixes.flatMap { $0.value.schoolEvents(on: $0.key) }
+        events = (DayOverride.visible(personalized, fixes: fixes) + added).sorted { $0.startDate < $1.startDate }
 
         bellSchedules = schedules
         cachedTodayKey = ""

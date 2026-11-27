@@ -289,10 +289,15 @@ are small slants too.
 - No phone limit, inside Cloudflare's free plan.
 - `/health` says whether the latest bell went out ("ok" or "FAILED") so an
   uptime monitor can alert.
-- A status dashboard an administrator can read without help: charts of
-  today's bells (sent, missed, reported too late), how long Apple took, and
-  the week's problems with device counts; dropdowns for the day, schedule and
-  problem kind. The same data as JSON at `/status.json`.
+- A dashboard an administrator can read without help, in the app's look:
+  health first (today's bells, unreadable days, problem reports, day fixes),
+  details only on demand, then a calendar of the La Salle calendar with
+  unreadable and fixed days marked. The same data as JSON at `/status.json`.
+- Any day can be fixed from the dashboard: classes that day or not, and if
+  so its bells, always for everyone; events can be added, or hidden from
+  students. The dashboard keeps its words few. The app (2.0.1 and later) uses a fix in
+  place of what it read, on its next refresh. Fixes pass the app's own
+  schedule checks before they're saved.
 - A one-click test (`/test-broadcast`) that explains Apple's answer; ending
   every production card needs an explicit confirm.
 - Problem reports expire after 7 days.

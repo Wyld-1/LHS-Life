@@ -24,6 +24,9 @@
 //  thon block (ServeAThonService) and the per-grade Senior Presentation and
 //  finals handling in the parsers.
 //
+//  A day fixed on the dashboard (DayOverrideStore) beats all of it: someone
+//  looked at the day and said what its bells are, or that it has none.
+//
 //  Pure — no network, no settings object — so a whole year of the real feed
 //  can be run through it in a test.
 //
@@ -57,7 +60,8 @@ enum ScheduleResolver {
         graduationYear: Int,
         referenceDate: Date = Date(),
         parser: BellScheduleParser = BellScheduleParser(),
-        cachedImagePeriods: (SchoolEvent) -> [Period]? = { _ in nil }
+        cachedImagePeriods: (SchoolEvent) -> [Period]? = { _ in nil },
+        overrides: [String: DayOverride] = [:]
     ) -> ResolvedSchedules {
         var out = ResolvedSchedules()
         let holidays = Set(events.filter(\.isHoliday).map(\.dayKey))
@@ -138,6 +142,23 @@ enum ScheduleResolver {
         // One readable posting is enough: a day isn't unreadable because a
         // second event on it failed.
         for day in out.schedules.keys { out.unreadable[day] = nil }
+
+        // Day fixes from the dashboard come last and win: a person looked at
+        // the day and said what it is. See DayOverrideStore.
+        for (day, fix) in overrides {
+            switch fix.bellsKind {
+            case .fixed:
+                // A fix that fails the app's checks is ignored, not half-used.
+                guard let schedule = fix.schedule(on: day) else { continue }
+                out.schedules[day] = schedule
+                out.unreadable[day] = nil
+            case .none:
+                out.schedules[day] = nil
+                out.unreadable[day] = nil
+            case .posted:
+                break
+            }
+        }
         return out
     }
 

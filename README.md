@@ -75,7 +75,7 @@ A Live Activity can't wake itself up at 8:50 to say "next period". So when you t
 
 - **Anonymous by design.** The Worker never learns who is listening — no device ID, no push token, nothing about the phone. Only the bell times.
 - **No phone limit.** One push per bell for the whole school. Forty phones or the whole school cost the same, and it fits Cloudflare's free plan.
-- **A status page.** When something breaks in a way the school can fix — the calendar is unreachable, a schedule picture can't be read, a school site won't load — the app reports it once a day, and the Worker's `/status` page shows each problem with a count of affected devices.
+- **A status page.** When something breaks in a way the school can fix — the calendar is unreachable, a schedule picture can't be read, a school site won't load — the app reports it once a day, and the Worker's dashboard shows each problem with a count of affected devices. A day the app can't read can be fixed right there, no app update needed.
 
 ---
 
@@ -123,7 +123,8 @@ The Worker is a single file. Paste `APNS Worker.json` into a Cloudflare Worker, 
 Then open these in a browser. The first visit shows a sign-in page (the password is `DASHBOARD_PASSWORD`), and that browser stays signed in for a year; `/logout` signs it out. Scripts can send Basic auth or an `X-LHS-Auth` header instead.
 
 - **`/health`** — no sign-in. Says whether the latest bell's broadcast went out: `broadcast: ok, last 08:55` or `broadcast: FAILED …`. Point a free uptime monitor at it and alert when it says FAILED.
-- **`/status`** — a dashboard with charts: whether each of today's bells went out, how long Apple took, problem reports from the past week, and the phones still on 1.2.0 or earlier. Dropdowns pick the day (up to 3 back), a schedule, and which problems to show. The same data is at `/status.json?day=yyyy-MM-dd` for scripts.
+- **`/status`** — the dashboard. Health at the top (did today's bells go out, which days devices can't read, problem reports, day fixes), then a calendar built from the La Salle calendar. Pick any day to see its postings and events, and to fix it: its bells or no classes at all, and events added or hidden from students. Fixes are for everyone. Devices on app 2.0.1 or later use a fix on their next refresh. The same data is at `/status.json` for scripts.
+- **`/league`** — the Lightning League: standings, one form to add or take away points, and the change log. Linked from the dashboard.
 - **`/test-broadcast`** — sends one broadcast now and explains, in plain English, what Apple said. Sandbox by default; `?env=production` or `?env=both` for the real channel. `&end=1` clears every card, and on production also needs `&confirm=yes`.
 
 How many phones are listening is in Apple's Push Notifications Console (Overview → subscriptions), for production builds only. The Worker doesn't know.

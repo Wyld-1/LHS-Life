@@ -394,25 +394,30 @@ Apple ─► every card on the channel; each works out its own class
   report refused). Unreadable schedules (`schedule_unreadable`, subject = the
   day) are sent for upcoming days too, and the Worker keeps ONE record per day
   school-wide, written only if absent — one per phone would be thousands of
-  KV writes a day. `/status` leads with them as warnings: every unreadable
-  day from today on that phones reported in the last 48 hours, with the
-  reason and a link to the La Salle calendar; fixing the posting clears it. Each report carries the anonymous install ID, app and iOS version
+  KV writes a day. The dashboard marks them on its calendar: every
+  unreadable day from today on that phones reported in the last 48 hours,
+  with the reason; fixing the posting, or the day on the dashboard, clears
+  it. Each report carries the anonymous install ID, app and iOS version
   and a short description. A student's own bad connection is classed as
   `network`, not `server`. Reports expire after 7 days.
 - **Pages.** `/health` (open): `broadcast: ok, last 08:55` or
   `broadcast: FAILED …`; watch it with an uptime monitor and alert on FAILED.
-  `/status`: a dashboard page, self-contained (no outside scripts): each bell
-  marked sent, missed, reported after it rang, or coming up; a chart of how
-  long after each bell Apple accepted the push; the week's problem reports.
-  Dropdowns pick the day (any with a record left, up to 3
-  back), a schedule, and a problem day and kind. The page embeds its data and
-  fetches `/status.json?day=` to switch days; it never refreshes on its own,
-  because each load spends 2 of the 1,000 daily KV lists. Phone-supplied text
-  is only ever set as text. `/test-broadcast?env=sandbox|production|both`
+  `/status` (and `/`): the dashboard, one self-contained page (no outside
+  scripts) in the app's look. Health first, as four tiles: today's bells,
+  unreadable days, other problem reports, day fixes; each opens its detail
+  on demand. Then a month calendar built from the La Salle calendar, which
+  the page loads through `/feed.ics` (the feed streamed through, since
+  CalendarWiz sends no CORS headers; the browser parses it, so the Worker
+  stays inside the free plan's CPU limit), with unreadable days in red and
+  fixed days in blue. Picking a day shows its postings and events and the
+  day editor (see Day fixes below). Phone-supplied text is only ever set as
+  text. `/status.json?day=` is the same data for scripts.
+  `/test-broadcast?env=sandbox|production|both`
   sends one broadcast now and explains Apple's answer; `&minutes=` picks the
   bell, `&end=1` sends an end, which on production also needs `&confirm=yes`.
   Two keys, and neither opens the other's routes. The app's routes
-  (`POST /bells`, `/report`, and the retired `/register`, `/unregister`) take
+  (`POST /bells`, `/report`, `GET /league.json`, `/overrides.json`, and the
+  retired `/register`, `/unregister`) take
   `CLIENT_SECRET`, which ships in the app as `AppConstants.workerSecret`, so
   changing it means an app update. Everything a person opens takes
   `DASHBOARD_PASSWORD` (falling back to `CLIENT_SECRET` until it's set): a
@@ -420,8 +425,28 @@ Apple ─► every card on the channel; each works out its own class
   SameSite=Strict cookie (`__Host-lhs_session`, HMAC of its expiry keyed by
   the dashboard password, so changing that password signs everyone out) that
   is good for a year and only ever authorizes GET requests that another site
-  didn't start. Scripts can send the dashboard password as Basic auth or
+  didn't start, plus the League form and day editor posting from the
+  Worker's own pages (Sec-Fetch-Site and Origin both checked). Scripts can send the dashboard password as Basic auth or
   `X-LHS-Auth`.
+- **Day fixes (app 2.0.1 and later).** When a posting reads wrong or not at
+  all, someone opens the day on the dashboard: From the calendar, or Fix
+  here, which starts with a "Classes today" switch (off means no bell
+  schedule). With classes on, a day that reads fine keeps the calendar's
+  bells until someone taps Edit bells; an unreadable day opens straight to
+  the editor. Fixed bells are always for everyone: the dashboard patches
+  days, it doesn't build per-class schedules. Below that, any
+  day can add events the calendar is missing or hide calendar events from
+  students (by iCal UID, that day only, display only: bells are still read
+  from every posting, and hidden events get no reminders). One KV key, `overrides`; the editor saves with `POST /overrides`
+  (signed-in browser on the Worker's own page, or the dashboard password),
+  checked with the app's own `ScheduleValidator` rules so a saved fix is one
+  the app trusts. The app reads `GET /overrides.json` (its secret) in
+  `DayOverrideStore` alongside every calendar refresh, caches it, and
+  `ScheduleResolver.resolve(overrides:)` lets a fix beat whatever was parsed;
+  added events join `CalendarStore.events` after the schedules are read.
+  The editor can fill a day from its posting (a best guess in the page's
+  script, to be checked), the usual Regular, Odd and Even times, or another
+  fixed day. Days more than 30 days past drop off on the next save.
 - **Retired: one push per phone (1.2.0 and earlier).** Those versions
   registered a push token per phone and the cron pushed each at its own bells,
   about 35 phones at most on the free plan. Removed in October 2026 once the
@@ -431,10 +456,10 @@ Apple ─► every card on the channel; each works out its own class
   (`token:*`, `registry:devices`, `capacity:observed`) and the variables
   `SUBREQUEST_BUDGET` and `MAX_DEVICES` were deleted in November 2026. The
   namespace itself (LHS_TOKENS, bound as `TOKENS`) is still the Worker's only
-  store: `bells:`, `broadcast:` and `issue:` keys.
+  store: `bells:`, `broadcast:` and `issue:` keys, `league` and `overrides`.
 - **KV budget.** The cron lists today's schedules on odd minutes only, and
   stops once the day's end has gone out: about 280 of the 1,000 daily lists.
-  Each dashboard load spends 2 more.
+  Each dashboard load spends 1 more.
 
 The Worker URL lives in `AppConstants.workerURL`. Moving the server means
 changing it there and shipping an update.

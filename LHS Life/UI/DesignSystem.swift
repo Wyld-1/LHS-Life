@@ -459,12 +459,16 @@ enum LSSlantMark {
     static let height: CGFloat = 22
     /// Icon plus the slant past it: the width a row's mark takes up.
     static var markWidth: CGFloat { start + width }
-    /// Subtle on purpose: the icon leads, the slant just marks the row.
-    static let color = Color(white: 0.24)
+    /// Subtle on purpose: the icon leads, the slant just marks the row. A
+    /// step off the background either way: dark grey in dark mode, light
+    /// grey in light mode.
+    static let color = Color(light: "#D3D6DE", dark: "#3D3D3D")
 }
 
-/// One of our own icons, white, with a dark grey slant behind its right
-/// half: Settings' rows and Sports' section headers. Our icons are filled on the right, and the slant
+/// One of our own icons in the text color (white in dark mode, near black
+/// in light), with a grey slant behind its right half: Settings' rows and
+/// Sports' section headers. It was white in both until Nov 27, which left
+/// the icon's left half invisible on the light background. Our icons are filled on the right, and the slant
 /// echoes that, set off to the right like a slightly misregistered print.
 struct LSSlantIcon: View {
     let asset: String
@@ -479,7 +483,7 @@ struct LSSlantIcon: View {
                 .resizable()
                 .renderingMode(.template)
                 .scaledToFit()
-                .foregroundStyle(.white)
+                .foregroundStyle(Color.lsPrimary)
                 .frame(width: LSSlantMark.icon, height: LSSlantMark.icon)
         }
         .frame(width: LSSlantMark.markWidth,
